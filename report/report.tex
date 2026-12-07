@@ -1,0 +1,1045 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\mb}{\bar m}
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\title{\textbf{Fear of Falling Behind:\\ A Mean-Field Game of Portfolio Choice}\\[4pt]
+\large AMS 516 Project 21}
+\author{Ander Ibarrondo \and Deepak Singh\\[2pt] \small Stony Brook University}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study a large population of investors who each choose how many dollars to hold in a risky
+asset and are penalised for ending the year below the population's average wealth. The average
+is itself produced by everyone's choices, so the problem is a mean-field game: a
+Hamilton--Jacobi--Bellman (HJB) equation for each investor's best strategy, a Fokker--Planck
+equation for the evolution of the population's wealth, and a fixed point at which the average
+investors plan against is the average they create. We first show that the problem as
+originally posed, with a relative-performance exponential utility, has no interaction at all,
+and replace it with a quadratic penalty on the shortfall below the average. We solve the
+resulting system with finite differences, used as the benchmark, and with physics-informed
+neural networks (PINNs), which reproduce the benchmark equilibrium to 0.014\%. In equilibrium,
+investors near the average cut their risky holding to about a third of the Merton position,
+wealth piles up just below the average, the population's average holding is halved, and its
+average one-year return falls from 11.0\% to 6.5\%. The equilibrium is robust to beliefs: any
+expected average between 1.03 and 1.13 leads to a realised average between 1.061 and 1.068.
+Finally, we extend the model to a finite group of $N$ investors who see each other's wealth, a
+symmetric Nash equilibrium of a PDE in $N$ wealth variables, which we solve with a
+permutation-invariant PINN for $N$ up to 20, where grid methods are infeasible.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%======================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Many investors care not only about their own wealth but about how it compares with that of
+their peers. Fund managers are ranked against their competitors and lose clients when they
+trail them; pension funds are benchmarked against the industry average; individual savers
+compare themselves with their neighbours. When a large number of investors each fear ending
+below the average, their decisions are linked: each one's best strategy depends on the average
+they expect, and the average depends on everyone's strategies. This paper asks how such a
+crowd invests, and what the fear of falling behind costs it.
+
+\paragraph{Mean-field games.} With many small investors, no single one can move the average,
+and each reacts to the crowd only through a summary statistic. This is the setting of
+mean-field games, introduced by \citet{lasry2007} and \citet{huang2006}: each player solves an
+optimal-control problem against a given population, the population evolves as all players
+follow their optimal controls, and an equilibrium is a population that is consistent with the
+controls it induces. In continuous time, the first part is an HJB equation solved backward in
+time, the second a Fokker--Planck equation solved forward, and the two are coupled through the
+population. The same structure appears in heterogeneous-agent macroeconomics
+\citep{aiyagari1994,achdou2022}, where households plan against an interest rate that their own
+saving determines; here the role of the interest rate is played by the peers' average wealth.
+
+\paragraph{The original problem has no interaction.} Project~21 originally specified a
+relative-performance utility $-\exp\bigl(-\gamma(X_T-\theta\bar X_T)\bigr)$, where $\bar X_T$
+is the population's average terminal wealth and $\theta$ the strength of the peer concern. We
+show in Section~\ref{sec:original} that, with independent noise across investors, this
+utility changes no one's decision: in the mean-field limit the average is a deterministic
+number, the utility becomes a positive constant times the usual exponential utility, and every
+investor plays the Merton strategy \citep{merton1969} whatever $\theta$. The HJB and
+Fokker--Planck equations then do not interact, and there is no equilibrium to compute. This is
+consistent with \citet{lacker2019}, in whose relative-performance games the peer term matters
+in the mean-field limit only through a common source of noise; related problems with relative
+performance concerns are studied in \citet{espinosa2015}. We therefore replace the utility with
+exponential utility of own wealth minus a quadratic penalty on the shortfall below the average
+(Section~\ref{sec:utility}). The penalty depends on where the investor stands relative to the
+average, so individual strategies and the crowd shape each other.
+
+\paragraph{Methods.} We solve the resulting system in two ways. Finite differences in time and
+wealth, with policy iteration for the HJB and a conservative scheme for the Fokker--Planck
+equation, give a benchmark accurate to about $10^{-6}$, checked against the closed-form
+solution without the penalty and by grid refinement. Physics-informed neural networks
+(PINNs) \citep{raissi2019} solve the same equations by training networks to satisfy them at
+random points: one network for the value function, one for the wealth density, and a secant
+search on the average closes the equilibrium loop. In one wealth dimension finite differences
+are far faster; the reason to develop PINNs is that they extend to problems in many
+dimensions. We use this in Section~\ref{sec:nplayer}, where a finite group of $N$ investors
+who see each other's wealth leads to a single HJB equation in $N$ wealth variables, solved
+with a permutation-invariant network \citep{germain2022} trained by rounds of best responses
+\citep{han2020}.
+
+\paragraph{Findings.} With penalty strength $\lambda=2$:
+\begin{itemize}
+  \item \textbf{Behaviour.} Investors far from the average hold close to the Merton position.
+        Near the average they cut it to about a third (0.32--0.33 of Merton through most of
+        the year), and at the end of the year the cut becomes a cliff: Merton just above the
+        average, almost nothing just below.
+  \item \textbf{The crowd.} Wealth piles up just below the average and falls off sharply above
+        it. Averaged over the population, the risky holding is halved (0.48--0.52 of Merton),
+        so the stock's contribution to the average return halves too, and the population's
+        average one-year return falls from 11.0\% to 6.5\%.
+  \item \textbf{Robustness.} The map from the average investors expect to the average they
+        create is very flat (slope $-0.065$): any expectation between 1.03 and 1.13 leads to
+        an outcome between 1.061 and 1.068. The equilibrium average is 1.065, against 1.110
+        without the penalty.
+  \item \textbf{Accuracy.} The PINN equilibrium agrees with the finite-difference benchmark
+        to 0.014\%, and the networks' strategy and density match the benchmark where the
+        population lives, except at the cliff near maturity, which the networks round off.
+  \item \textbf{Finite groups.} With $N$ investors the penalty against one's rivals is
+        effectively $\lambda(1-1/N)^2$, because each investor is part of the average. The
+        group's average and spread equal those of the mean-field game with this reduced
+        penalty, and the mean-field game is accurate for groups of about ten or more.
+\end{itemize}
+
+\paragraph{Outline.} Section~\ref{sec:model} sets up the model, explains why the original
+utility gives no interaction, and states the equilibrium as a coupled HJB--Fokker--Planck
+system with a scalar fixed point. Section~\ref{sec:methods} describes the finite-difference
+and PINN solvers, Section~\ref{sec:validation} their validation, Section~\ref{sec:results} the
+results, and Section~\ref{sec:nplayer} the $N$-player extension. Section~\ref{sec:conclusion}
+discusses limitations and concludes.
+
+%======================================================================
+\section{Model and equilibrium}
+\label{sec:model}
+
+\subsection{Investors and wealth}
+\label{sec:wealth}
+
+A continuum of investors trade over $[0,T]$ in a risk-free asset with rate $r$ and a stock with
+expected return $\mu$ and volatility $\sigma$. An investor with wealth $X_t$ holds $\pi_t$
+\emph{dollars} in the stock and $X_t-\pi_t$ in the bank, so that
+\begin{equation}
+  dX_t = \pi_t\,(\mu\,dt + \sigma\,dW_t) + (X_t-\pi_t)\,r\,dt
+       = \bigl[rX_t + \pi_t(\mu-r)\bigr]dt + \sigma\pi_t\,dW_t ,
+  \label{eq:wealth}
+\end{equation}
+where each investor has an independent Brownian motion $W$. Wealth may become negative and
+$\pi_t$ may exceed $X_t$ (borrowing at rate $r$). Measuring the position in dollars rather than
+as a fraction of wealth suits the exponential utility below, for which the optimal dollar
+amount does not depend on wealth, and keeps~\eqref{eq:wealth} linear in $X$. Initial wealth is
+distributed as $m_0=\mathcal N(1,0.2^2)$. Table~\ref{tab:params} lists the parameters; we
+write $\kappa=(\mu-r)/\sigma$ for the Sharpe ratio.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Symbol & Meaning & Value & Note \\
+\midrule
+$r$ & risk-free rate & 0.02 & \\
+$\mu$ & expected stock return & 0.08 & \\
+$\sigma$ & stock volatility & 0.20 & \\
+$\kappa$ & Sharpe ratio $(\mu-r)/\sigma$ & 0.30 & \\
+$\gamma$ & absolute risk aversion & 1 & \\
+$\lambda$ & strength of the shortfall penalty & 2 & $\lambda=0$: no interaction \\
+$T$ & horizon & 1 year & \\
+$m_0$ & initial wealth distribution & $\mathcal N(1,0.2^2)$ & \\
+\bottomrule
+\end{tabular}
+\caption{Parameters (\texttt{configs/base.yaml}).}
+\label{tab:params}
+\end{table}
+
+\subsection{Preferences}
+\label{sec:utility}
+
+Each investor maximises $\E\bigl[U(X_T,\mb_T)\bigr]$, where $\mb_T$ is the population's average
+terminal wealth and
+\begin{equation}
+  U(x,\mb) = \underbrace{-e^{-\gamma x}}_{\text{own wealth}}
+             \;\underbrace{-\;\frac{\lambda}{2}\bigl((\mb-x)^+\bigr)^2}_{\text{shortfall below the average}},
+  \qquad \lambda\ge0 .
+  \label{eq:utility}
+\end{equation}
+The first part is exponential (CARA) utility: increasing and concave, with the same absolute
+risk aversion $\gamma$ at every wealth. The second part penalises ending below the average,
+quadratically in the gap, and vanishes above it. The utility is continuously differentiable,
+but its second derivative jumps by $\lambda$ at $x=\mb$: just below the average the investor is
+much more risk averse than just above. The square makes the penalty smooth at the average and
+increasingly severe for larger shortfalls; with $\lambda=0$ the problem reduces to Merton's.
+
+\subsection{Why the original utility gives no interaction}
+\label{sec:original}
+
+The original statement of Project~21 used the relative-performance utility
+$U_\theta(x,\mb)=-\exp\bigl(-\gamma(x-\theta\mb)\bigr)$, with $\theta$ the strength of the
+peer concern, and a wealth
+equation without the interest term $rX_t\,dt$, which we add in~\eqref{eq:wealth} to make it
+consistent with the HJB and Fokker--Planck equations of the same statement.
+
+\begin{proposition}
+\label{prop:original}
+Suppose each investor takes the average terminal wealth $\mb_T$ as a given number. Under
+$U_\theta$, the optimal strategy is the Merton strategy
+$\pi^*(t)=\frac{\mu-r}{\gamma\sigma^2}e^{-r(T-t)}$ for every $\theta$, every wealth and every
+$\mb_T$, and the value function is $e^{\gamma\theta\mb_T}$ times the value function without
+peers.
+\end{proposition}
+
+\begin{proof}
+Since $-e^{-\gamma(x-\theta\mb_T)}=e^{\gamma\theta\mb_T}\,(-e^{-\gamma x})$ and
+$e^{\gamma\theta\mb_T}>0$ does not depend on the investor's actions, the expected utility of
+every strategy is multiplied by the same positive constant, and the ranking of strategies is
+unchanged. Equivalently, the HJB equation~\eqref{eq:hjb} below is invariant under
+multiplication of $V$ by a positive constant, and the constant cancels in the optimal
+position~\eqref{eq:pistar}, which is a ratio of derivatives of $V$.
+\end{proof}
+
+With independent Brownian motions, each investor's terminal wealth is a deterministic part plus
+its own noise, so by the law of large numbers the average $\mb_T$ \emph{is} a deterministic
+number in the mean-field limit, and no single investor can move it. The proposition therefore
+applies: everyone plays Merton, the wealth distribution is Gaussian with explicit moments, the
+Fokker--Planck equation does not depend on the population, and $\theta$ changes only the
+level of the value function. A congestion term $-\varphi\mb_T$ added to the utility, also
+considered in the original statement, is an additive constant and has no effect either. The
+utility~\eqref{eq:utility} is neither a multiple of nor a shift of a function of $x$ alone: its
+shape depends on where $x$ lies relative to $\mb$, which is what makes the coupling genuine.
+
+\begin{remark}
+With finitely many investors the original utility does matter, because each investor's own
+wealth is part of the average: $x-\theta\bar x=(1-\theta/N)x-\frac{\theta}{N}\sum_{j\ne i}x_j$,
+and the best response is the Merton strategy with risk aversion $\gamma(1-\theta/N)$. The effect
+disappears as $N\to\infty$. We use this exact solution to validate the $N$-player solver in
+Section~\ref{sec:nplayer}.
+\end{remark}
+
+\subsection{The best response: the HJB equation}
+\label{sec:hjb}
+
+Given $\mb_T$, an investor's value function is
+\[
+  V(t,x) = \sup_{\pi}\ \E\bigl[\,U(X_T,\mb_T)\ \big|\ X_t=x\,\bigr].
+\]
+Dynamic programming over a short interval $[t,t+dt]$ and It\^o's formula applied
+to~\eqref{eq:wealth} give the HJB equation
+\begin{equation}
+  \partial_tV + \sup_{\pi}\Bigl\{\bigl[rx+\pi(\mu-r)\bigr]\partial_xV
+     + \tfrac12\sigma^2\pi^2\,\partial_{xx}V\Bigr\} = 0,
+  \qquad V(T,x) = U(x,\mb_T).
+  \label{eq:hjb}
+\end{equation}
+Inside the braces, holding $\pi$ dollars adds an expected gain $\pi(\mu-r)\partial_xV$, linear
+in $\pi$, and a cost of risk $\tfrac12\sigma^2\pi^2\partial_{xx}V$, quadratic in $\pi$ and
+negative because $V$ is concave in $x$ (wealth enters~\eqref{eq:wealth} linearly and $U$ is
+concave, so $V(t,\cdot)$ inherits concavity). The maximiser is
+\begin{equation}
+  \pi^*(t,x) = -\frac{\mu-r}{\sigma^2}\,\frac{\partial_xV(t,x)}{\partial_{xx}V(t,x)} ,
+  \label{eq:pistar}
+\end{equation}
+and substituting it gives the reduced equation
+\begin{equation}
+  \partial_tV + rx\,\partial_xV - \frac{\kappa^2}{2}\,\frac{(\partial_xV)^2}{\partial_{xx}V} = 0 .
+  \label{eq:hjb-reduced}
+\end{equation}
+At the optimum the cost of risk is exactly half the expected gain. The equation is nonlinear
+only through the investor's choice of risk.
+
+\paragraph{Without the penalty.} For $\lambda=0$, the guess
+$V=-\exp(-\gamma a(t)x-b(t))$ reduces~\eqref{eq:hjb-reduced} to two linear ordinary
+differential equations, with solution
+\begin{equation}
+  V_M(t,x) = -\exp\Bigl(-\gamma x\,e^{r(T-t)} - \tfrac12\kappa^2(T-t)\Bigr),
+  \qquad
+  \pi_M(t) = \frac{\mu-r}{\gamma\sigma^2}\,e^{-r(T-t)} .
+  \label{eq:merton}
+\end{equation}
+With our parameters $\pi_M$ rises from 1.47 at $t=0$ to 1.5 at $T$, the same for every wealth.
+The number 1.5 is the balance between the premium and the risk: over one year, $\pi$ dollars
+in the stock add $0.06\,\pi$ to expected wealth and cost $\tfrac12\gamma\sigma^2\pi^2
+=0.02\,\pi^2$ in certainty equivalent, and $0.06\,\pi-0.02\,\pi^2$ is largest at $\pi=1.5$.
+
+\paragraph{What the penalty changes.} At maturity, $V=U$, so~\eqref{eq:pistar} gives the
+terminal position in closed form:
+\begin{equation}
+  \pi^*(T,x) = \frac{\mu-r}{\sigma^2}\cdot
+  \frac{\gamma e^{-\gamma x}+\lambda(\mb_T-x)}{\gamma^2e^{-\gamma x}+\lambda}
+  \quad\text{for } x<\mb_T,
+  \qquad \pi^*(T,x)=1.5 \quad\text{for } x\ge\mb_T .
+  \label{eq:piT}
+\end{equation}
+Just below an average of 1.1 with $\lambda=2$ this is 0.21, against 1.5 just above: a cliff at
+the average. Further below, the linear term $\lambda(\mb_T-x)$ grows and the position rises
+again, above Merton for investors far behind. Before maturity the cliff is smoothed into a
+dip, because an investor slightly above the average may still end below it, and one slightly
+below may still recover. There is no closed form for $\lambda>0$, so $V$ and $\pi^*$ must be
+computed numerically, and their derivatives change fastest near $(T,\mb_T)$.
+
+\subsection{The population: the Fokker--Planck equation}
+\label{sec:fp}
+
+When every investor follows $\pi^*$, the density $m(t,x)$ of wealth in the population evolves
+by the Fokker--Planck equation associated with~\eqref{eq:wealth},
+\begin{equation}
+  \partial_tm + \partial_x\Bigl[\bigl(rx+(\mu-r)\pi^*\bigr)m\Bigr]
+  - \frac12\,\partial_{xx}\Bigl[\sigma^2(\pi^*)^2\,m\Bigr] = 0,
+  \qquad m(0,\cdot)=m_0 .
+  \label{eq:fp}
+\end{equation}
+The first term transports wealth with the drift, the second spreads it with the diffusion
+$\tfrac12\sigma^2(\pi^*)^2$, and the equation conserves the total mass. Because the diffusion
+sits inside the second derivative, mass accumulates where the diffusion is small: where
+investors hold little stock, luck barely moves them. Multiplying~\eqref{eq:fp} by $x$ and
+integrating gives the evolution of the average,
+\begin{equation}
+  \frac{d\mb_t}{dt} = r\,\mb_t + (\mu-r)\int\pi^*(t,x)\,m(t,x)\,dx ,
+  \label{eq:mean}
+\end{equation}
+the risk-free growth plus the premium on the population's average position. Without the
+penalty, $\pi^*=\pi_M$ for everyone, the density stays Gaussian with mean
+$e^{rt}+0.09\,t\,e^{r(t-T)}$ and variance $0.04\,e^{2rt}+0.09\,t\,e^{2r(t-T)}$, and the average
+terminal wealth is 1.110, an 11.0\% return.
+
+\subsection{Equilibrium}
+\label{sec:equilibrium}
+
+\begin{definition}
+A mean-field equilibrium is a value function $V$, a strategy $\pi^*$, a density $m$ and a number
+$\mb_T$ such that $V$ solves the HJB equation~\eqref{eq:hjb} with terminal condition
+$U(\cdot,\mb_T)$, $\pi^*$ is given by~\eqref{eq:pistar}, $m$ solves the Fokker--Planck
+equation~\eqref{eq:fp} with this $\pi^*$, and the average it produces is the one the investors
+planned against:
+\begin{equation}
+  \mb_T = \int x\,m(T,x)\,dx .
+  \label{eq:consistency}
+\end{equation}
+\end{definition}
+
+Since each investor's problem depends on the population only through the number $\mb_T$, the
+equilibrium reduces to a scalar fixed point. Define $\Phi(\mb)$ as the average terminal wealth
+that results when every investor best-responds to the belief $\mb$: solve~\eqref{eq:hjb} with
+$V(T,x)=U(x,\mb)$, compute $\pi^*$ from~\eqref{eq:pistar}, solve~\eqref{eq:fp}, and take the
+mean at $T$. An equilibrium is a belief that confirms itself,
+\begin{equation}
+  \Phi(\mb) = \mb .
+  \label{eq:fixedpoint}
+\end{equation}
+By~\eqref{eq:mean}, $\Phi$ depends on the density only through the average position, which is
+also what makes it cheap to evaluate accurately (Section~\ref{sec:methods}). Without the
+penalty $\Phi$ is constant, equal to 1.110, and the fixed point is immediate. With the penalty,
+$\Phi$ is not monotone: when the expected average is low, few investors fear the penalty and
+$\Phi\approx1.110$; raising it makes the investors just below it cautious and lowers the
+average created; raised far enough, it leaves almost everyone well behind, where they take
+more risk than Merton, and the average rises again. But $\Phi$ is flat everywhere, with
+$|\Phi'|$ well below one, so $\Phi(\mb)-\mb$ is strictly decreasing and the equilibrium is
+unique on the range we explore (Section~\ref{sec:validation}), quickly found, and insensitive
+to beliefs.
+
+%======================================================================
+\section{Numerical methods}
+\label{sec:methods}
+
+We solve the equilibrium of Section~\ref{sec:equilibrium} twice: with finite differences,
+which serve as the benchmark, and with physics-informed neural networks. Both use the same
+domain and edge values (Section~\ref{sec:domain}) and the same outer search for the fixed
+point~\eqref{eq:fixedpoint}; they differ in how one evaluation of $\Phi$ is computed.
+
+\subsection{Domain and boundary conditions}
+\label{sec:domain}
+
+Wealth is unbounded, but the population lives roughly in $[0,2.2]$ (at $T$ without the
+penalty, mean 1.11 and standard deviation 0.36). We solve on $(t,x)\in[0,1]\times[-1,3]$.
+\begin{itemize}
+  \item \textbf{HJB, upper edge $x=3$.} Starting from 3, ending below an average of about 1.1
+        would take a drop of some five standard deviations, so the penalty never applies.
+        Two closed forms bracket $V$ there: the no-penalty value $V_M$ in~\eqref{eq:merton}
+        is an upper bound (the penalty only lowers utility), and the expected utility of
+        holding the Merton position $\pi_M$ is a lower bound (it is one admissible strategy).
+        At $x=3$ they agree to a relative $3\times10^{-13}$, and we use $V_M$.
+  \item \textbf{HJB, lower edge $x=-1$.} Here the penalty matters and the two bounds are far
+        apart. We use the lower bound: under $\pi_M$, terminal wealth is Gaussian with mean
+        $M=xe^{r(T-t)}+\kappa^2(T-t)/\gamma$ and standard deviation
+        $S=\kappa\sqrt{T-t}/\gamma$, so with $d=\mb_T-M$,
+        \begin{equation}
+          V_{\text{fix}}(t,x) = -e^{-\gamma M+\gamma^2S^2/2}
+          - \frac{\lambda}{2}\Bigl[(d^2+S^2)\,\Phi_{\mathcal N}\bigl(\tfrac dS\bigr)
+          + d\,S\,\varphi_{\mathcal N}\bigl(\tfrac dS\bigr)\Bigr],
+          \label{eq:vfix}
+        \end{equation}
+        with $\Phi_{\mathcal N}$ and $\varphi_{\mathcal N}$ the standard normal distribution
+        function and density. It is exact at $t=T$ and for $\lambda=0$; at $(t,x)=(0,-1)$ it
+        is $-6.863$ against the true $-6.823$ (finite differences on the wider domain
+        $[-3,3]$), and moving the edge from $-1$ to $-3$ changes $\pi^*$ by less than
+        $4\times10^{-5}$ where the population lives.
+  \item \textbf{Fokker--Planck.} No flux through either edge. The initial density is
+        negligible there and stays so, and the schemes conserve mass.
+\end{itemize}
+
+\subsection{Finite differences}
+\label{sec:fd}
+
+\paragraph{HJB.} We use a uniform grid with $800$ steps in wealth and $400$ in time
+($\Delta x=0.005$, $\Delta t=0.0025$) and march backward from $V(T,\cdot)=U(\cdot,\mb_T)$ with
+implicit Euler. The supremum in~\eqref{eq:hjb} makes each time step nonlinear, and we solve it
+by policy iteration: fix $\pi$ at every node, solve the resulting linear equation for $V$,
+update $\pi$ by~\eqref{eq:pistar}, and repeat until $V$ changes by less than $10^{-10}$
+(two iterations at most steps, at most five). For fixed $\pi$ the operator
+$[rx+\pi(\mu-r)]\partial_x+\tfrac12\sigma^2\pi^2\partial_{xx}$ is discretised with central
+differences where they keep the matrix monotone (an M-matrix), and upwind differences
+otherwise; at our parameters the central choice is always admissible. Each linear solve is
+tridiagonal. The edges of Section~\ref{sec:domain} enter as Dirichlet conditions.
+
+\paragraph{Fokker--Planck.} The discretised HJB operator is the generator of a Markov chain on
+the grid. Its transpose moves probability forward in time, so we march the density forward
+from $m_0$ with implicit Euler and the transposed matrix, with no jumps off the ends of the
+grid. The resulting scheme conserves mass exactly and keeps the density nonnegative, and it is
+consistent with the HJB solver by construction: both see the same chain. (The total mass at
+$T$ is $1$ to machine precision.)
+
+\paragraph{Equilibrium.} One evaluation of $\Phi$ (an HJB solve, an FP solve and the mean at
+$T$) takes under half a second. We solve $g(\mb)=\Phi(\mb)-\mb=0$ with the secant method,
+starting from the no-penalty average $1.110$ and $\Phi(1.110)$, to a tolerance of $10^{-10}$.
+
+\subsection{Physics-informed neural networks}
+\label{sec:pinn}
+
+A PINN represents an unknown function by a neural network and trains the network's weights so
+that the equation and its side conditions hold at random points; derivatives of the network
+with respect to its inputs are computed exactly by automatic differentiation
+\citep{raissi2019}. No solution data are used. All our networks are fully connected, with four
+hidden layers of 64 units and $\tanh$ activations (smooth, because the equations contain second
+derivatives), inputs rescaled to $[-1,1]$, and Xavier initialisation. Each is trained with Adam
+\citep{kingma2015}, with fresh random points at every step and a step size decreasing
+geometrically, followed by L-BFGS \citep{liu1989} on one fixed set of points (history 50,
+strong Wolfe line search). One evaluation of $\Phi$ uses three networks, summarised in
+Table~\ref{tab:pinns}.
+
+\paragraph{The value network.} $V$ is negative and behaves like an exponential of wealth, so
+the network learns $v=\log(-V)$, which is close to linear. With $V=-e^v$ the reduced
+HJB~\eqref{eq:hjb-reduced} and the position~\eqref{eq:pistar} become
+\begin{equation}
+  v_t + rx\,v_x - \frac{\kappa^2}{2}\,\frac{v_x^2}{v_{xx}+v_x^2} = 0,
+  \qquad
+  \pi^* = -\frac{\mu-r}{\sigma^2}\,\frac{v_x}{v_{xx}+v_x^2},
+  \label{eq:vform}
+\end{equation}
+where concavity of $V$ is $v_{xx}+v_x^2>0$. The loss has four parts, each a mean of squares:
+\begin{itemize}
+  \item \emph{equation}: the residual of~\eqref{eq:vform}, divided by $\kappa^2/2$ so that its
+        terms are of order one, with the curvature $v_{xx}+v_x^2$ floored at $0.05$; at 4000
+        points uniform in the domain and 1000 more in $[T-0.1,T]\times[\mb_T-0.3,\mb_T+0.3]$,
+        where $\pi^*$ changes fastest;
+  \item \emph{terminal}: $v(T,x)=\log\bigl(e^{-\gamma x}+\tfrac\lambda2((\mb_T-x)^+)^2\bigr)$ at
+        1000 points;
+  \item \emph{slopes}: $v_x(T,x)$ and $v_{xx}(T,x)$ equal to those of the terminal condition, at
+        the same points except within $0.05$ of the kink at $\mb_T$. The position depends on
+        $v_{xx}$, which the terminal value alone determines poorly; without this part the error
+        of $\pi^*$ near the average grows several-fold;
+  \item \emph{edges}: $v=\log(-V)$ with the edge values of Section~\ref{sec:domain}, at 200
+        points on each edge.
+\end{itemize}
+$\pi^*$ is then read from the network's derivatives by~\eqref{eq:vform}.
+
+\paragraph{The position network.} The Fokker--Planck equation needs $\partial_x\pi^*$ and
+$\partial_{xx}\pi^*$. Taken through the value network these are third and fourth derivatives
+of $v$, which are noisy near the kink. We therefore fit a second network to the values of
+$\pi^*$ by least squares, at 200\,000 points concentrated where the population lives and near
+the dip, and differentiate the fit. Its error, weighted by the density, is about $0.002$.
+
+\paragraph{The density network.} The network represents
+\begin{equation}
+  \log m(t,x) = \log m_0(x) + t\,N_\theta(t,x),
+  \label{eq:densitynet}
+\end{equation}
+which builds three conditions into the form instead of the loss: $m(0,\cdot)=m_0$ exactly,
+$m>0$ everywhere, and $m$ negligible at the edges, where $m_0$ is. The loss has two parts: the
+residual of~\eqref{eq:fp} with the fitted position, at 4000 points uniform in the domain and
+2000 where the population lives; and the total mass $\int m(t,x)\,dx-1$, computed by the
+trapezoid rule on 401 points at 16 random times. The equation conserves mass only if it is
+solved exactly, and $m\equiv0$ satisfies the residual, so the mass part is needed.
+
+\paragraph{Reading $\Phi$: the mean equation.} The mean of the density network drifts slowly
+with its remaining residual. Instead of reading $\int x\,m(T,x)\,dx$ directly, we integrate the
+mean equation~\eqref{eq:mean}, which uses the density only as weights for the average position
+and uses $\pi^*$ itself rather than its derivatives. At $\mb=1.1$ this gives
+$\Phi=1.062745$ against the benchmark's $1.062810$, about ten times closer than the density's
+own mean ($1.06356$).
+
+\paragraph{The equilibrium.} The outer loop is the same secant search as for finite
+differences, with each evaluation of $\Phi$ computed by the three networks. A first
+evaluation trains them from scratch, about 43 minutes on a laptop CPU (11 for the value
+network, 3 for the position network, 30 for the density network). Later evaluations start from
+copies of the previous networks and train them briefly at a smaller step size, about
+9 minutes. Since the networks determine $\Phi$ to about $1.5\times10^{-4}$, the search stops
+when $|\Phi(\mb)-\mb|<2\times10^{-4}$. We prefer this outer loop to training all networks
+jointly with $\mb$ as a trainable parameter: each evaluation is a best response that can be
+checked against the benchmark on its own, and the flat $\Phi$ (Section~\ref{sec:results})
+makes the search converge in three evaluations.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.21\textwidth}>{\raggedright\arraybackslash}p{0.3\textwidth}>{\raggedright\arraybackslash}p{0.25\textwidth}@{}}
+\toprule
+Network & Output & Loss (points per step) & Training (from scratch) \\
+\midrule
+value & $v=\log(-V)$ & equation (5000), terminal and slopes (1000), edges (400) &
+  Adam 10\,000, $10^{-3}\to10^{-4}$; L-BFGS 500 \\
+position & $\pi^*$ & least squares on fixed points (batches of 4000) &
+  Adam 30\,000, $10^{-3}\to10^{-5}$; L-BFGS 500 \\
+density & $\log m$, form~\eqref{eq:densitynet} & equation (6000), mass (16 times) &
+  Adam 10\,000, $10^{-3}\to10^{-4}$; L-BFGS 500 \\
+\bottomrule
+\end{tabular}
+\caption{The three networks of one PINN evaluation of $\Phi$. Later evaluations of the
+equilibrium search start from the previous networks: Adam 2000, 5000 and 2000 steps and
+L-BFGS 200, 200 and 300 steps, at a starting step size of $3\times10^{-4}$.}
+\label{tab:pinns}
+\end{table}
+
+\section{Validation}
+\label{sec:validation}
+
+There is no closed-form solution with the penalty, so we validate in two stages: the
+finite-difference solvers against the closed forms without the penalty and by grid
+refinement with it (Section~\ref{sec:val-fd}), and the PINNs against the finite-difference
+solution (Sections~\ref{sec:val-pinn} and~\ref{sec:val-eq}). Errors are measured on
+$x\in[0,2.2]$, where the population lives, unless stated otherwise.
+
+\subsection{The finite-difference benchmark}
+\label{sec:val-fd}
+
+\paragraph{Without the penalty.} Against the closed forms of Sections~\ref{sec:hjb}
+and~\ref{sec:fp}, on the default grid, the largest errors are $2.4\times10^{-6}$ in $V$ and
+$3.3\times10^{-4}$ in $\pi^*$; the density is within $8\times10^{-4}$ of the exact Gaussian
+(whose peak is about 2), its mean within $10^{-6}$ and its variance within $4\times10^{-5}$.
+Refining the grid divides these errors by about two, as expected of a scheme that is first
+order in time. The equilibrium search returns $\mb_T=1.1102021$ against the exact $1.1102013$.
+
+\paragraph{With the penalty.} The solution passes the structural checks available without a
+closed form: $V_{\text{fix}}\le V\le V_M$ everywhere (no strategy beats the optimal one, and
+the penalty only lowers utility); $V$ is increasing and concave at every node; policy
+iteration never clips the position and the upwind fallback is never used; one step before
+$T$, $\pi^*$ agrees with~\eqref{eq:piT} away from the kink; and moving the lower edge from
+$-1$ to $-3$ changes $\pi^*$ by less than $4\times10^{-5}$ where the population lives. The
+equilibrium converges under grid refinement (Table~\ref{tab:refine}): successive changes shrink
+by a factor of 2.6--2.8, so the default grid is within a few $10^{-6}$ of the limit, and
+$\mb_T=1.06513$ to five decimals.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Grid (wealth $\times$ time steps) & $200\times100$ & $400\times200$ & $800\times400$ &
+  $1600\times800$ \\
+\midrule
+$\mb_T$ & 1.0651431 & 1.0651322 & 1.0651283 & 1.0651268 \\
+change & & $-1.1\times10^{-5}$ & $-3.9\times10^{-6}$ & $-1.5\times10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\caption{Finite-difference equilibrium under grid refinement ($\lambda=2$).}
+\label{tab:refine}
+\end{table}
+
+\paragraph{Uniqueness.} Figure~\ref{fig:phi}(a) shows $\Phi$ over beliefs from 0 to 2.2. It
+ranges only from 1.059 to 1.118: as described in Section~\ref{sec:equilibrium}, it first falls
+and then rises, but $|\Phi'|$ stays far below one, so $\Phi(\mb)-\mb$ is strictly decreasing
+and crosses zero exactly once.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/phi_map.pdf}
+\caption{The map $\Phi$ from the belief $\mb$ about the average terminal wealth to the average
+the population creates, from the finite-difference solvers ($\lambda=2$). (a) Over a wide
+range of beliefs: $\Phi$ (navy) is nearly flat and crosses the diagonal (dashed) once, at the
+equilibrium. (b) Near the equilibrium, with the three evaluations of the PINN equilibrium
+search (orange, numbered in order); the third lies on the diagonal.}
+\label{fig:phi}
+\end{figure}
+
+\subsection{The networks}
+\label{sec:val-pinn}
+
+\paragraph{Value network.} Without the penalty, against the closed form, $V$ is within 0.2\%
+and $\pi^*$ within 0.012 at every time, maturity included. With $\lambda=2$ and a fixed belief
+$\mb=1.1$, against finite differences, $V$ is again within 0.2\% everywhere, and $\pi^*$ is
+within 0.07 for $t\le0.9$; it degrades to 0.1 at $t=0.95$ and 0.4 at $t=0.99$, and is of order
+one at maturity, where the exact position has a cliff at $\mb$ that a smooth network can only
+round off. Training with a different seed (at $\mb=1.4$) changes $\pi^*$ by up to 0.045, the same order
+as the error. Removing the slopes part of the loss raises the errors to 12--14\% in $V$ and 0.44--0.65
+in $\pi^*$, which is why it is kept. An accurate value function is therefore not enough: the
+position depends on the curvature, and the curvature is where the network is least accurate.
+
+\paragraph{Density network.} Under the exact Merton position, the network's density is within
+$1.2\times10^{-3}$ of the Gaussian solution at all times (0.1\% of the peak), with mass between
+0.9997 and 1. With $\lambda=2$, $\mb=1.1$, it is within 0.07--0.09 of the finite-difference
+density for $t\le0.5$ (about 3\% of the peak) and 0.14 at $t=0.75$, and it reproduces the
+pile-up below the average. Near $(T,\mb)$ the finite-difference density drops from about 4 to
+0.6 within a hundredth of a unit of wealth; the network rounds this cliff off, with errors up
+to 1.35 in a thin strip, so densities very close to maturity at the average should be read
+from the finite-difference solution. Feeding the density network the finite-difference
+$\pi^*$ instead of the value network's changes these errors little: they come mostly from the
+density network itself, at the cliff.
+
+\paragraph{From the networks to $\Phi$.} Weighted by the population, the value network's
+$\pi^*$ is biased low, by 0.002 at $t=0.25$ rising to 0.009 at $t=0.99$, which comes from the
+rounded cliff. Through the mean equation~\eqref{eq:mean} this lowers $\Phi$ by about
+$2\times10^{-4}$. The mean equation itself is the more accurate way to read $\Phi$
+(Section~\ref{sec:pinn}): the density network's own mean is off by $7.5\times10^{-4}$ at $T$.
+
+\subsection{The equilibrium}
+\label{sec:val-eq}
+
+Table~\ref{tab:pinn-eq} lists the three evaluations of the PINN equilibrium search, each
+compared with the finite-difference $\Phi$ at the same belief; Figure~\ref{fig:phi}(b) shows
+them on the map.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}cccccr@{}}
+\toprule
+Evaluation & belief $\mb$ & $\Phi$, PINN & $\Phi$, finite differences & error & time \\
+\midrule
+1 (from scratch) & 1.110201 & 1.062086 & 1.062217 & $-1.31\times10^{-4}$ & 43 min \\
+2 (warm start) & 1.062086 & 1.065167 & 1.065350 & $-1.83\times10^{-4}$ & 9 min \\
+3 (warm start) & 1.064982 & 1.064971 & 1.065139 & $-1.68\times10^{-4}$ & 9 min \\
+\bottomrule
+\end{tabular}
+\caption{The PINN equilibrium search ($\lambda=2$, laptop CPU). After the third evaluation
+$|\Phi(\mb)-\mb|=1.1\times10^{-5}$, below the tolerance $2\times10^{-4}$.}
+\label{tab:pinn-eq}
+\end{table}
+
+The search ends at $\mb_{\text{PINN}}=1.064982$, against the finite-difference $1.065128$: an
+error of $-1.46\times10^{-4}$, or 0.014\%, in about an hour. The slope of the secant through the
+first two PINN points, $-0.0640$, matches the finite-difference $-0.0651$, so the networks
+reproduce the shape of $\Phi$, not only its value near the root.
+
+\paragraph{Why the equilibrium is as accurate as one evaluation.} The four errors of the PINN
+$\Phi$ (the three above and a separate warm-start test, $-1.58\times10^{-4}$) all have the same
+sign and spread over only $5\times10^{-5}$: they are a bias $\beta\approx-1.6\times10^{-4}$, the
+effect of the low $\pi^*$ near the cliff, rather than noise. If the networks compute
+$\Phi+\beta$, their fixed point $\mb_P$ and the true one $\mb^*$ satisfy
+$\Phi(\mb_P)+\beta=\mb_P$ and $\Phi(\mb^*)=\mb^*$, and a first-order expansion of $\Phi$ around
+$\mb^*$ gives
+\begin{equation}
+  \mb_P-\mb^* \approx \frac{\beta}{1-\Phi'(\mb^*)} .
+  \label{eq:bias}
+\end{equation}
+With $\Phi'=-0.065$ this predicts $-1.5\times10^{-4}$; the run gives $-1.46\times10^{-4}$. Since
+$1/(1-\Phi')\approx0.94$, the bias of one evaluation passes almost one for one into the
+equilibrium: more secant steps or a tighter tolerance cannot remove it, and a more accurate
+equilibrium requires a more accurate $\pi^*$ near the average at maturity.
+
+\section{Results}
+\label{sec:results}
+
+All results are at the equilibrium of Section~\ref{sec:val-eq}, $\mb_T=1.0651$, with
+$\lambda=2$ unless stated otherwise, and are computed with the finite-difference solvers; the
+networks' strategy and density are drawn on top in Figures~\ref{fig:strategy}
+and~\ref{fig:crowd} and are indistinguishable from them except at the cliff near maturity.
+
+\subsection{How investors invest}
+\label{sec:res-strategy}
+
+Figure~\ref{fig:strategy} shows the optimal dollar position at the start, the middle and the end
+of the year. Three regions appear.
+\begin{itemize}
+  \item \textbf{Far above the average}, investors hold the Merton position: they are unlikely
+        to end below the average, so the penalty does not affect them.
+  \item \textbf{Near the average}, they cut their position sharply. An investor exactly at the
+        population's mean holds $0.32$--$0.33$ of the Merton position at every time up to
+        $t=0.9$: about a third. Just below the average the penalty adds curvature to the
+        utility, so the investor is effectively much more risk averse there. Before maturity
+        the effect also reaches slightly above the average, since an investor there may still
+        finish below it.
+  \item \textbf{Far below the average}, they hold \emph{more} than Merton (1.84 at $x=-0.5$ at
+        the start of the year). The marginal penalty $\lambda(\mb_T-x)$ grows with the
+        shortfall and makes each extra dollar more valuable relative to the curvature, so
+        effective risk aversion falls: an investor far behind takes risk to catch up.
+\end{itemize}
+Over the year the dip sharpens, and at maturity it becomes the cliff of~\eqref{eq:piT}: the
+Merton position just above the average and $0.22$ just below.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/strategy.pdf}
+\caption{The optimal position $\pi^*(t,x)$ at the equilibrium ($\lambda=2$), at the start,
+middle and end of the year: finite differences (navy), the PINN (orange, from the GPU rerun of
+the PINN equilibrium used for the presentation figures), and the Merton position without the
+penalty (dashed). The dotted line marks the population's mean at that time.}
+\label{fig:strategy}
+\end{figure}
+
+\subsection{What it does to the crowd}
+\label{sec:res-crowd}
+
+\paragraph{Wealth piles up just below the average.} Figure~\ref{fig:crowd}(a) compares the
+terminal wealth distribution with the Gaussian obtained without the penalty. The density
+peaks at $4.3$, at $x=1.055$, just below the average $1.065$, against a peak of $1.1$ without
+the penalty, and then drops off a cliff at the average. 68\% of investors end below the average,
+against 50\% without the penalty; the median is $1.02$. The mechanism is the one of
+Section~\ref{sec:fp}: investors near the average hold little stock, so luck barely moves them
+(the diffusion coefficient $\tfrac12\sigma^2\pi^{*2}$ there is about a ninth of Merton's), and
+those who drift into that zone stay; just above the average they hold the Merton position and
+are carried away quickly. The distribution is also narrower (standard deviation 0.28 against
+0.36), and its left tail is \emph{thinner}, not fatter: the 1\% quantile rises from $0.27$ to
+$0.48$, because almost everyone starts close to the average and cuts risk early, so few fall
+far enough behind to gamble.
+
+\paragraph{The average holding is halved, and so is the premium.} Averaged over the population,
+the position is $0.48$--$0.52$ of Merton throughout the year (Figure~\ref{fig:crowd}(b)): about
+1.5 dollars in the stock become about 0.75. By the mean equation~\eqref{eq:mean}, the average
+wealth grows at the risk-free rate plus the premium on the average position. Without the
+penalty the stock contributes $0.06\times1.5=9\%$ to the year's return and the bank $2\%$; with
+it the stock contributes about $4.5\%$. The population's average one-year return falls from
+$11.0\%$ to $6.5\%$. Each investor is compared with an average that falls along with
+everyone's caution, so the crowd as a whole simply earns less.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/crowd.pdf}
+\caption{(a) Terminal wealth density at the equilibrium ($\lambda=2$): finite differences
+(navy), the PINN (orange, GPU rerun), and the Gaussian without the penalty (dashed). (b) The
+position relative to the Merton position over the year: averaged over the population (solid),
+and for an investor at the population's mean (dotted, shown up to $t=0.92$, after which the
+position jumps at the mean).}
+\label{fig:crowd}
+\end{figure}
+
+\subsection{Beliefs barely matter}
+\label{sec:res-robust}
+
+The map $\Phi$ of Figure~\ref{fig:phi} is nearly flat: any belief about the average between
+$1.03$ and $1.13$ leads to a realised average between $1.061$ and $1.068$, and over the whole
+range from 0 to 2.2 the realised average stays between 1.059 and 1.118. Two consequences
+follow. First, the equilibrium is insensitive to expectations: a population that expects the
+no-penalty average 1.110, or a much lower one, ends within a few thousandths of 1.065. Second,
+the equilibrium is easy to reach. With slope $\Phi'\approx-0.065$, even naive learning, in
+which each period's belief is last period's outcome, shrinks the distance to the equilibrium by
+a factor of about fifteen per step; the secant search needs three evaluations.
+
+\subsection{The strength of the penalty}
+\label{sec:res-sweep}
+
+Figure~\ref{fig:sweep} repeats the equilibrium for penalty strengths from 0 to 10. The cost to
+the crowd is steepest for mild penalties: $\lambda=0.25$ already lowers the average return from
+11.0\% to 9.4\%, $\lambda=1$ to 7.4\%, $\lambda=2$ to 6.5\%, and $\lambda=10$ to 5.4\%. The
+average starting position falls from the Merton level to 0.59 of it at $\lambda=1$, 0.48 at
+$\lambda=2$ and 0.36 at $\lambda=10$, and the share of investors ending below the average rises
+from one half to about 0.7, where it levels off: once nearly everyone near the average has cut
+risk, a stronger penalty changes little more.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/sweep.pdf}
+\caption{The equilibrium for penalty strengths $\lambda$ from 0 to 10 (finite differences).
+(a) The population's average one-year return. (b) The average position at the start of the
+year relative to Merton (solid), and the share of investors ending below the average (dashed).}
+\label{fig:sweep}
+\end{figure}
+
+\section{Extension: a finite group of investors}
+\label{sec:nplayer}
+
+The mean-field game describes a crowd so large that no investor affects the average. Many
+relevant comparisons are within small groups: a handful of funds competing for the same
+clients, or colleagues comparing bonuses. We therefore consider $N$ investors who see each
+other's wealth and are penalised for ending below the average of the group, themselves
+included.
+
+\subsection{The game}
+\label{sec:np-game}
+
+Investor $i$ has wealth $X^i$ following~\eqref{eq:wealth} with an independent Brownian motion
+and maximises $\E[U(X^i_T,\bar X_T)]$, with $\bar X_T=\frac1N\sum_kX^k_T$ the group's average.
+Three effects absent from the mean-field game appear: each investor is part of the average, the
+average is random, and investors react to each other's wealth. As $N\to\infty$ all three vanish
+and the mean-field game is recovered.
+
+\paragraph{The penalty against one's rivals.} Writing $\bar y$ for the mean of investor $i$'s
+$N-1$ rivals, $\bar X_T-X^i_T=(1-\frac1N)(\bar y-X^i_T)$, so the utility is that
+of~\eqref{eq:utility} with $\mb$ replaced by $\bar y$ and $\lambda$ by
+\begin{equation}
+  \lambda_N = \lambda\Bigl(1-\frac1N\Bigr)^2 .
+  \label{eq:lambdaN}
+\end{equation}
+One factor $1-1/N$ is because the gap to the group is smaller than the gap to the rivals, the
+other because a dollar an investor earns also raises the average. With $\lambda=2$, $\lambda_N$
+is $0.5$, $0.89$, $1.28$, $1.62$ and $1.81$ for $N=2,3,5,10,20$.
+
+\paragraph{Equilibrium.} The state of investor $i$ is the vector of all $N$ wealths,
+$(x,y)=(x,y_1,\dots,y_{N-1})$, and we look for a symmetric Markov Nash equilibrium: a rule
+$\pi(t,x,y)$ such that, if every rival follows it from their own seat, it is also investor
+$i$'s best response. With rival $j$ holding $\pi_j=\pi(t,y_j,\,(x,y_{-j}))$, It\^o's formula for
+the $N$ wealths (no cross terms, since the noises are independent) gives, for $v=\log(-V)$,
+\begin{equation}
+  v_t + rx\,v_x - \frac{\kappa^2}{2}\frac{v_x^2}{v_{xx}+v_x^2}
+  + \sum_{j=1}^{N-1}\Bigl[\bigl(ry_j+\pi_j(\mu-r)\bigr)v_{y_j}
+  + \frac{\sigma^2}{2}\pi_j^2\bigl(v_{y_jy_j}+v_{y_j}^2\bigr)\Bigr] = 0,
+  \label{eq:np-hjb}
+\end{equation}
+with $v(T,x,y)=\log\bigl(e^{-\gamma x}+\frac{\lambda_N}2((\bar y-x)^+)^2\bigr)$, and investor
+$i$'s best response is~\eqref{eq:vform}. The first three terms are the mean-field
+equation~\eqref{eq:vform}; each rival adds a drift and a diffusion term. There is no
+Fokker--Planck equation to solve: the rivals are part of the state. The equation lives in $N$
+wealth dimensions, so a grid with 800 points per wealth would need $800^N$ points at every time
+step: about 4\,GB for a single time step at $N=3$, and far beyond any computer for larger $N$.
+
+\subsection{Method}
+\label{sec:np-method}
+
+\paragraph{Rounds of best responses.} Following \citet{han2020}, the equilibrium is found by
+repeated best responses. In round 1 the rivals play the Merton strategy and a network is trained
+to solve~\eqref{eq:np-hjb}; in each later round the rivals play a frozen copy of the previous
+round's network, read from each rival's seat, and the network is trained further from where it
+stopped. The change of the rule between rounds, $\Delta_k$, the mean of $|\pi_k-\pi_{k-1}|$ over
+20\,000 fixed check states drawn from the population, decides when to stop: from round 3, as soon
+as $\Delta_k$ no longer halves, since the remaining change is training noise. A run is accepted
+if the last $\Delta$ is below 0.02.
+
+\paragraph{A permutation-invariant network.} The value is unchanged when the rivals are
+relabelled. The network builds this in \citep{zaheer2017,germain2022}: each rival's wealth goes
+through a shared summary network $\phi$ (two layers, 32 outputs), the summaries are averaged, and
+a final network $\rho$ (four layers of 64) takes $t$, $x$, $\bar y$ and the averaged summary,
+\[
+  v_\theta(t,x,y) = \rho\Bigl(t,\ x,\ \bar y,\ \frac{1}{N-1}\sum_{j}\phi(y_j)\Bigr),
+\]
+about 17\,000 weights for any $N$. The rivals' mean $\bar y$ is given directly because the kink
+of the terminal condition sits at $x=\bar y$.
+
+\paragraph{Training.} The loss has the equation, terminal and slopes parts of
+Section~\ref{sec:pinn}, without edges: in many dimensions the box $[-1,3]^N$ is almost entirely
+unrealistic groups, so points are drawn as realistic groups around the no-penalty population
+(4000 per step, half of them with one wealth far away), plus 1000 points near maturity with the
+investor's wealth near the rivals' mean, and 1000 at maturity. The cost per step grows roughly
+linearly in $N$, because each rival needs its own second derivative. Training all rounds took
+10, 11, 14, 23 and 56 minutes on a GPU for $N=2,3,5,10,20$.
+
+\paragraph{The group, by simulation.} The group's wealth distribution is obtained by Monte
+Carlo: games of $N$ investors all following the trained rule from their own seats, with 100\,000
+investors per $N$ and 400 Euler steps.
+
+\subsection{Validation}
+\label{sec:np-val}
+
+\paragraph{An exact game.} With the original utility $-\exp(-\gamma(x-\theta\bar x))$ of
+Section~\ref{sec:original}, the $N$-player game has a closed-form equilibrium: the Merton
+strategy with risk aversion $\gamma(1-\theta/N)$, and a value function linear in the wealths. At
+$N=5$, $\theta=0.5$, the trained network's position is within 0.0018 of the exact one on average
+(0.010 at most) and its value within 0.18\%. Since the exact rule does not react to the rivals,
+the rounds must stop at once, and they do: $\Delta$ falls from 0.166 after round 1 to
+$5\times10^{-4}$. This checks the rivals' terms, the terminal condition built from all $N$
+wealths, and the rounds. It does not check the kink or a rule that reacts to the rivals, which
+only the penalised game has.
+
+\paragraph{The penalised game.} At maturity the rule is known in closed form, and the network
+matches it to 0.010--0.020 on average away from the kink. Every $N$ converged under the stop
+rule in four or five rounds, with a last change between 0.0025 and 0.011. There is no
+independent solution of the penalised game for $N\ge2$, so these results are validated on the
+exact game and on the mean-field limit rather than against a benchmark; they come from a single
+training seed.
+
+\subsection{Results}
+\label{sec:np-results}
+
+\paragraph{Smaller groups fear less.} Figure~\ref{fig:nplayer}(a) shows the position at the start
+of the year with the rivals placed at the quantiles of the population. The dip below the average
+is much shallower in small groups: its minimum is 0.87 dollars for $N=2$, 0.63 for $N=5$ and 0.47
+for $N=20$, against 0.41 in the mean-field game. The main reason is~\eqref{eq:lambdaN}: an
+investor in a group of two who trails their rival by $d$ is only $d/2$ below the average. As
+$N$ grows the rule approaches the mean-field one. In the large groups the rule depends on the
+rivals essentially through their mean: shifting the rivals' mean moves the dip with it, while
+changing their spread leaves it unchanged.
+
+\paragraph{The group's average is explained by $\lambda_N$ alone.} Figure~\ref{fig:nplayer}(b)
+compares the group's average final wealth with the mean-field game solved at the reduced penalty
+$\lambda_N$. The two agree to within the Monte Carlo error of about $0.001$ for every $N$, and the
+spreads of final wealth agree to within $0.002$: the randomness of the average and the
+investors' reactions to each other add little to these statistics. The effect of group size is large for
+small groups: the average return is 8.6\% with two investors, against 6.5\% in the mean-field
+game, so a pair loses about half of what the crowd loses to peer comparison. For ten or more
+investors the mean-field game at the full $\lambda$ is accurate to about 0.002.
+
+\paragraph{Crowding.} The share of investors ending within 0.1 of their group's average,
+relative to its value without the penalty, is lower than in the mean-field game at $\lambda_N$
+for $N=3$, 5 and 10. The two measures are not computed alike (distance to each group's own
+random average in the game, to the fixed $\mb$ in the mean-field game), the gap vanishes at
+$N=2$, and only one seed was run, so we report this as a hint rather than a result.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/nplayer.pdf}
+\caption{The $N$-player game ($\lambda=2$). (a) The equilibrium position at $t=0$ against the
+investor's wealth, with the rivals at the quantiles of the no-penalty population (dotted: their
+mean), for $N=2$ to 20, and the mean-field position. (b) The group's average final wealth from
+Monte Carlo games under the trained rules (orange, with the Monte Carlo standard error), against
+the mean-field game solved at the reduced penalty $\lambda_N$ (navy); at $1/N=0$ the mean-field
+equilibrium at $\lambda$.}
+\label{fig:nplayer}
+\end{figure}
+
+\section{Limitations and conclusion}
+\label{sec:conclusion}
+
+\subsection{Limitations}
+\label{sec:limits}
+
+\paragraph{The model.} Exponential utility gives every investor the same absolute risk aversion
+at every wealth, which is what makes the no-penalty position independent of wealth; with power
+utility, positions would scale with wealth. Positions are in dollars, wealth may become
+negative, and borrowing at the risk-free rate is unrestricted. Investors are identical, compare
+themselves only at the end of the year, and face independent shocks. The last assumption
+matters: with a common source of noise the average would remain random even in a large
+population, and relative-performance concerns act through that channel
+\citep{lacker2019}. The penalty is quadratic by assumption and its strength $\lambda$ is not
+calibrated to data; the sweep of Section~\ref{sec:res-sweep} shows how the conclusions depend
+on it.
+
+\paragraph{The networks.} The PINNs are accurate where the solution is smooth but round off the
+cliff that the strategy and the density develop at the average near maturity. That error is
+small in absolute terms, but it biases the population's average position slightly downwards,
+and because $\Phi$ is flat the bias passes almost one for one into the equilibrium
+(Section~\ref{sec:val-eq}): the PINN equilibrium is 0.014\% low, and further secant steps cannot
+improve it. Sampling more points where the residual is largest, a finer sampling region near
+$(T,\mb_T)$, or weighting the loss by the population density are natural remedies, judged by the
+population-weighted error of $\pi^*$ rather than by the loss. In one wealth dimension the PINNs
+are also far slower than finite differences (about an hour against two seconds for the
+equilibrium); their value lies in problems where grids are impossible.
+
+\paragraph{The $N$-player results.} They are validated on an exact game and on the mean-field
+limit, but not against an independent solution of the penalised game itself. A
+finite-difference solution for $N=2$, a two-dimensional problem, would provide one. The results
+come from a single training seed, so differences of the order of the training noise, such as
+the crowding comparison, remain tentative.
+
+\subsection{Conclusion}
+\label{sec:concl}
+
+We studied a population of investors who fear ending the year below the average. As originally
+posed, with a relative-performance exponential utility, the problem has no interaction: the
+average only rescales the utility and everyone plays Merton. Replacing it with a quadratic
+penalty on the shortfall below the average couples individual strategies and the crowd, and
+the equilibrium becomes a coupled HJB--Fokker--Planck system with a scalar fixed point.
+
+In equilibrium, investors near the average hold about a third of the Merton position, investors
+far behind hold more, and those well ahead are unaffected. Wealth piles up just below the
+average and drops off a cliff above it. The population's average holding of the risky asset is
+halved, and its average one-year return falls from 11.0\% to 6.5\%; most of this cost already
+appears with a mild penalty. The equilibrium hardly depends on what investors expect, because
+the map from the expected to the realised average is nearly flat.
+
+Finite differences solve this one-dimensional system to about $10^{-6}$, and
+physics-informed neural networks reproduce the equilibrium to 0.014\%. The networks matter for
+the extension to a finite group of $N$ investors who watch each other, a single HJB equation in
+$N$ wealth variables, which a permutation-invariant network solves for up to 20 investors. Being
+part of one's own benchmark weakens the penalty to $\lambda(1-1/N)^2$, and this alone accounts
+for the group's average: a pair of investors loses about half of what the crowd loses, and for
+groups of about ten or more the mean-field game is accurate.
+
+Natural extensions are a common source of noise, under which the average stays random in the
+limit; power utility, under which positions scale with wealth; heterogeneous investors with
+different risk aversions or penalty strengths; comparison throughout the year rather than only
+at its end; and a calibration of the penalty to how fund flows respond to relative performance.
+
+%======================================================================
+\begin{thebibliography}{99}
+
+\bibitem[Achdou et~al.(2022)]{achdou2022}
+Y.~Achdou, J.~Han, J.-M. Lasry, P.-L. Lions, and B.~Moll.
+\newblock Income and wealth distribution in macroeconomics: a continuous-time approach.
+\newblock \emph{Review of Economic Studies}, 89(1):45--86, 2022.
+
+\bibitem[Aiyagari(1994)]{aiyagari1994}
+S.~R. Aiyagari.
+\newblock Uninsured idiosyncratic risk and aggregate saving.
+\newblock \emph{Quarterly Journal of Economics}, 109(3):659--684, 1994.
+
+\bibitem[Espinosa and Touzi(2015)]{espinosa2015}
+G.-E. Espinosa and N.~Touzi.
+\newblock Optimal investment under relative performance concerns.
+\newblock \emph{Mathematical Finance}, 25(2):221--257, 2015.
+
+\bibitem[Germain et~al.(2022)]{germain2022}
+M.~Germain, M.~Lauri\`ere, H.~Pham, and X.~Warin.
+\newblock DeepSets and their derivative networks for solving symmetric PDEs.
+\newblock \emph{Journal of Scientific Computing}, 91:63, 2022.
+
+\bibitem[Han and Hu(2020)]{han2020}
+J.~Han and R.~Hu.
+\newblock Deep fictitious play for finding Markovian Nash equilibrium in multi-agent games.
+\newblock In \emph{Proceedings of Mathematical and Scientific Machine Learning}, PMLR
+  107:221--245, 2020.
+
+\bibitem[Huang et~al.(2006)]{huang2006}
+M.~Huang, R.~P. Malham\'e, and P.~E. Caines.
+\newblock Large population stochastic dynamic games: closed-loop McKean--Vlasov systems and
+  the Nash certainty equivalence principle.
+\newblock \emph{Communications in Information and Systems}, 6(3):221--252, 2006.
+
+\bibitem[Kingma and Ba(2015)]{kingma2015}
+D.~P. Kingma and J.~Ba.
+\newblock Adam: a method for stochastic optimization.
+\newblock In \emph{International Conference on Learning Representations}, 2015.
+
+\bibitem[Lacker and Zariphopoulou(2019)]{lacker2019}
+D.~Lacker and T.~Zariphopoulou.
+\newblock Mean field and $n$-agent games for optimal investment under relative performance
+  criteria.
+\newblock \emph{Mathematical Finance}, 29(4):1003--1038, 2019.
+
+\bibitem[Lasry and Lions(2007)]{lasry2007}
+J.-M. Lasry and P.-L. Lions.
+\newblock Mean field games.
+\newblock \emph{Japanese Journal of Mathematics}, 2(1):229--260, 2007.
+
+\bibitem[Liu and Nocedal(1989)]{liu1989}
+D.~C. Liu and J.~Nocedal.
+\newblock On the limited memory BFGS method for large scale optimization.
+\newblock \emph{Mathematical Programming}, 45:503--528, 1989.
+
+\bibitem[Merton(1969)]{merton1969}
+R.~C. Merton.
+\newblock Lifetime portfolio selection under uncertainty: the continuous-time case.
+\newblock \emph{Review of Economics and Statistics}, 51(3):247--257, 1969.
+
+\bibitem[Raissi et~al.(2019)]{raissi2019}
+M.~Raissi, P.~Perdikaris, and G.~E. Karniadakis.
+\newblock Physics-informed neural networks: a deep learning framework for solving forward and
+  inverse problems involving nonlinear partial differential equations.
+\newblock \emph{Journal of Computational Physics}, 378:686--707, 2019.
+
+\bibitem[Zaheer et~al.(2017)]{zaheer2017}
+M.~Zaheer, S.~Kottur, S.~Ravanbakhsh, B.~P\'oczos, R.~R. Salakhutdinov, and A.~J. Smola.
+\newblock Deep sets.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume~30, 2017.
+
+\end{thebibliography}
+
+\end{document}
