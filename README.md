@@ -22,7 +22,7 @@ tests/        Pytest checks against known answers. Run on every pull request.
 scripts/      Entry points: train / solve / make figures.
 notebooks/    Exploration and result viewers. Reusable code moves into src/mfg.
 docs/         Problem statement, proposal, task summaries and the class presentation.
-report/       Final report and the figures it uses.
+report/       Final report and the figures it uses; v2/ holds a second version of the report.
 results/      Experiment outputs (git-ignored; regenerate from configs).
 ```
 

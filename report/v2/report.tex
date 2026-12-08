@@ -1,0 +1,1356 @@
+% Second version of the project report (the first draft is report/report.tex).
+% Figures: python scripts/make_report_v2_figures.py   (numbers quoted in the text: numbers.json)
+% Build:   pdflatex report.tex, three times, from report/v2/
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf,skip=6pt]{caption}
+\usepackage[section]{placeins}  % figures stay inside their own section
+\usepackage{needspace}  % keeps a heading or a short lead-in on the same page as what follows
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing}
+\usepackage[most]{tcolorbox}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
+\hypersetup{pdftitle={Fear of Falling Behind: a mean-field portfolio game solved with neural networks},
+  pdfauthor={Ander Ibarrondo and Deepak Singh},
+  pdfsubject={AMS 516 Statistical Methods in Finance, Project 21}}
+
+% Colours shared with the figures: the networks are blue, finite differences orange.
+\definecolor{pinn}{HTML}{257DE0}
+\definecolor{fd}{HTML}{F47230}
+\definecolor{ink}{HTML}{191919}
+\definecolor{muted}{HTML}{666666}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\mb}{\bar m}
+\newcommand{\yb}{\bar y}
+\setlist{itemsep=2pt,topsep=4pt,leftmargin=1.4em}
+\setlength{\parskip}{4pt plus 1pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.15}
+% Let figures sit next to the text that discusses them, several to a page if need be.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\setlength{\textfloatsep}{14pt plus 2pt minus 2pt}
+\setlength{\intextsep}{14pt plus 2pt minus 2pt}  % room between a figure and the text around it
+
+\newtcolorbox{mathbox}[1]{enhanced, breakable, colback=black!3, colframe=black!35, boxrule=0.5pt, arc=2pt,
+  left=8pt, right=8pt, top=4pt, bottom=4pt, fonttitle=\bfseries\small, coltitle=ink,
+  colbacktitle=black!10, title={#1}}
+
+% A thin grey rule across the page, used above and below the title block.
+\newcommand{\titlerule}{{\color{black!30}\rule{\textwidth}{0.4pt}}\par}
+
+\begin{document}
+
+% Title block: course line, title, the two authors with their shared university, then the
+% abstract between two thin rules.
+\begingroup
+\centering
+{\footnotesize\color{muted}\textls[110]{AMS 516 \;\textperiodcentered\; STATISTICAL METHODS IN
+FINANCE \;\textperiodcentered\; PROJECT 21}\par}
+\vspace{5pt}
+\titlerule
+\vspace{26pt}
+{\fontsize{24}{29}\selectfont\bfseries Fear of Falling Behind\par}
+\vspace{9pt}
+{\Large\color{black!70} A mean-field portfolio game solved with neural networks\par}
+\vspace{24pt}
+{\large Ander Ibarrondo\hspace{3em}Deepak Singh\par}
+\vspace{5pt}
+{\itshape Stony Brook University\par}
+\vspace{3pt}
+{\small\color{muted} December 2026\par}
+\vspace{22pt}
+\begin{minipage}{0.87\textwidth}
+  {\centering\footnotesize\textls[110]{ABSTRACT}\par}
+  \vspace{5pt}
+  \small
+  Many investors each decide how many dollars to keep in a stock, and each of them dislikes
+  ending the year below the average wealth of the others. The average depends on what everyone
+  does, so the problem is a game. We study it for a very large crowd, a mean-field game, and
+  for a small group of $N$ investors who watch each other, and solve both with
+  physics-informed neural networks (PINNs). For the crowd we check the networks against a
+  finite-difference solver, a closed form and Monte Carlo simulation. For the group, an
+  equation in $N$ wealth variables that is out of reach for a grid, one symmetric network
+  solves the game for up to 20 investors: smaller groups fear less, and a group of about ten
+  already behaves like the infinite crowd.
+\end{minipage}\par
+\vspace{14pt}
+\titlerule
+\endgroup
+
+%======================================================================
+\section{Introduction}
+\label{sec:intro}
+
+People judge their investments against those of others. A fund manager who trails the
+competition loses clients, pension funds are compared with the industry average, and savers
+compare themselves with their neighbours. This report asks what such comparisons do when
+everyone is subject to them at once.
+
+\paragraph{The game.} Our model is deliberately simple. Many identical investors decide, day
+by day, how many dollars to keep in a stock and how many in the bank. At the end of the year
+each of them enjoys their wealth, as in the textbook portfolio problem, but pays a penalty for
+ending below the average wealth of the population. The catch is that nobody knows the average
+in advance: it is the result of everyone's decisions. An equilibrium is an average that
+confirms itself. If everyone expects it and invests accordingly, it is the average they get.
+
+\paragraph{How we solve it.} With a very large number of investors this is a mean-field game
+\citep{lasry2007,huang2006}: two partial differential equations coupled through a single
+number, the final average. A Hamilton--Jacobi--Bellman (HJB) equation, solved backward in
+time, gives one investor's best strategy; a Fokker--Planck equation, solved forward, gives the
+distribution of wealth when everyone follows it. We solve them with physics-informed neural
+networks (PINNs) \citep{raissi2019}: networks trained to satisfy an equation rather than to fit
+data. With one wealth variable a grid also works, so we check the networks against finite
+differences, a closed form without the penalty and Monte Carlo simulation.
+
+\paragraph{Where the networks are needed.} In a small group of $N$ investors who see each
+other's wealth, every rival adds a variable to the equation, and a grid is out of reach beyond
+three investors. There one network that treats the rivals symmetrically solves the game, for
+groups of 2 to 20.
+
+\paragraph{What we find.}
+\begin{itemize}
+  \item \textbf{Fear makes investors cautious where it matters.} An investor near the average
+        holds about a third of the stock they would hold if nobody compared. Far above the
+        average the penalty is irrelevant, and far below it investors take extra risk to catch
+        up.
+  \item \textbf{As expected}, maximising a utility with this penalty pushes the crowd towards
+        earning less, 6.5\% a year instead of 11.0\%, and the networks find the same
+        equilibrium as the grid, to within 0.015\%.
+  \item \textbf{Smaller groups fear less.} An investor is part of the average they are
+        compared with, and this weakens the penalty by a factor $(1-1/N)^2$: four times in a
+        pair.
+  \item \textbf{About ten investors are already a crowd.} From there on, an investor who
+        simply plays the mean-field rule loses about 0.1\% of their utility; in a pair they
+        lose 0.8\%.
+\end{itemize}
+
+Section~\ref{sec:model} states the model and its equilibrium, Section~\ref{sec:methods} the
+numerical methods, Section~\ref{sec:validation} their validation and
+Section~\ref{sec:results} the results for the crowd. Section~\ref{sec:league} solves the game
+for a group of $N$ investors, and Section~\ref{sec:conclusion} concludes.
+
+%======================================================================
+\section{The model}
+\label{sec:model}
+
+\subsection{The investors}
+\label{sec:wealth}
+
+There is a bank account that pays interest at rate $r$ and a stock with expected return $\mu$
+and volatility $\sigma$. An investor with wealth $X_t$ keeps $\pi_t$ dollars in the stock and
+the rest, $X_t-\pi_t$, in the bank, so their wealth changes by
+\begin{equation}
+  dX_t = \bigl[\,rX_t + \pi_t(\mu-r)\,\bigr]\,dt + \sigma\,\pi_t\,dW_t .
+  \label{eq:wealth}
+\end{equation}
+The first term is the expected growth: interest on the whole wealth, plus the extra return
+$\mu-r$ on the dollars in the stock. The second term is luck, and it is proportional to the
+dollars in the stock. Each investor has their own luck: the Brownian motions $W$ of different
+investors are independent. The position $\pi_t$ is an amount of dollars, not a fraction of
+wealth; it may exceed the investor's wealth (they borrow from the bank). All investors start
+with about one dollar: initial wealth is drawn from $m_0=\mathcal N(1,\,0.2^2)$.
+
+\subsection{What each investor wants}
+\label{sec:utility}
+
+Each investor chooses $\pi$ to maximise the expected utility of their wealth at the end of the
+year, $\E\bigl[U(X_T,\mb_T)\bigr]$, where $\mb_T$ is the average final wealth of the
+population and
+\begin{equation}
+  U(x,\mb) \;=\; \underbrace{-\,e^{-\gamma x}}_{\text{own wealth}}
+  \;-\; \underbrace{\frac{\lambda}{2}\,\bigl((\mb-x)^+\bigr)^2}_{\text{penalty for falling behind}} .
+  \label{eq:utility}
+\end{equation}
+The first part is the standard exponential utility of wealth, with risk aversion $\gamma$. The
+second part is the penalty: zero for an investor who ends above the average, and growing with
+the square of the gap for one who ends below it (Figure~\ref{fig:utility}). The parameter
+$\lambda$ sets how much falling behind hurts. With $\lambda=0$ nobody cares about the
+others.\footnote{The original statement of Project~21 used the relative-performance utility
+$-\exp\bigl(-\gamma(X_T-\eta\bar X_T)\bigr)$ instead. With independent luck the average of a
+large population is a fixed number, so that utility is the standard one times a positive
+constant and it changes nobody's strategy. We proposed the penalty in~\eqref{eq:utility} so
+that investors really interact.}
+
+\begin{figure}[!htb]
+\centering
+\begin{minipage}[c]{0.5\textwidth}
+  \centering
+  \small
+  \begin{tabular}{@{}llr@{}}
+  \toprule
+  Symbol & Meaning & Value \\
+  \midrule
+  $r$ & interest rate & 0.02 \\
+  $\mu$ & expected return of the stock & 0.08 \\
+  $\sigma$ & volatility of the stock & 0.20 \\
+  $\gamma$ & risk aversion & 1 \\
+  $\lambda$ & strength of the penalty & 2 \\
+  $T$ & horizon (years) & 1 \\
+  $m_0$ & initial wealth & $\mathcal N(1,\,0.2^2)$ \\
+  \bottomrule
+  \end{tabular}
+  \captionof{table}{Parameters used throughout.}
+  \label{tab:params}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.47\textwidth}
+  \centering
+  \includegraphics[width=0.97\textwidth]{figures/utility.pdf}
+  \captionof{figure}{The utility~\eqref{eq:utility}. Below the average the penalty is added,
+  and the curve bends more sharply.}
+  \label{fig:utility}
+\end{minipage}
+\end{figure}
+
+\subsection{Without the penalty: one investor alone}
+\label{sec:merton}
+
+With $\lambda=0$ each investor faces the classical problem of \citet{merton1969}, whose
+solution is known: hold
+\begin{equation}
+  \pi_M(t) = \frac{\mu-r}{\gamma\sigma^2}\;e^{-r(T-t)}
+  \label{eq:merton}
+\end{equation}
+dollars in the stock, whatever your wealth. The amount balances the extra return of the stock
+against its risk; with our parameters it is about 1.5 dollars. Since everyone holds the same
+amount, wealth stays normally distributed, and its average at the end of the year is 1.110: a
+return of 11.0\%.
+
+We use this case in two ways. It is the yardstick for the results: below, \emph{the Merton
+position} always means~\eqref{eq:merton}, what an investor would hold if nobody compared. And
+it is an exact test for the solvers.
+
+\subsection{With the penalty: a game}
+\label{sec:equilibrium}
+
+With $\lambda>0$ an investor needs the average $\mb_T$ to decide what to do, and the average
+depends on what all investors do. An equilibrium is an average that confirms itself: if
+everyone expects it and invests accordingly, it is the average they create. We find it in
+three steps.
+
+\begin{mathbox}{The equilibrium, in three steps}
+\textbf{Step 1: one investor's best strategy.} Suppose everyone expects the final average to
+be a number $\mb$. Let $V(t,x)=\sup_\pi\E\bigl[U(X_T,\mb)\,\big|\,X_t=x\bigr]$ be the best
+expected utility an investor can still obtain at time $t$ with wealth $x$. It solves the HJB
+equation
+\begin{equation}
+  \partial_tV + \sup_{\pi}\Bigl\{\bigl[rx+\pi(\mu-r)\bigr]\partial_xV
+     + \tfrac12\sigma^2\pi^2\,\partial_{xx}V\Bigr\} = 0,
+  \qquad V(T,x) = U(x,\mb),
+  \label{eq:hjb}
+\end{equation}
+and the best position is the one that attains the supremum:
+\begin{equation}
+  \pi^*(t,x) = -\,\frac{\mu-r}{\sigma^2}\;\frac{\partial_xV(t,x)}{\partial_{xx}V(t,x)} .
+  \label{eq:pistar}
+\end{equation}
+\textbf{Step 2: the population.} If every investor follows $\pi^*$, the density $m(t,x)$ of
+wealth in the population evolves by the Fokker--Planck equation
+\begin{equation}
+  \partial_tm + \partial_x\Bigl[\bigl(rx+(\mu-r)\pi^*\bigr)\,m\Bigr]
+  - \tfrac12\,\partial_{xx}\Bigl[\sigma^2(\pi^*)^2\,m\Bigr] = 0,
+  \qquad m(0,x)=m_0(x) .
+  \label{eq:fp}
+\end{equation}
+\textbf{Step 3: consistency.} The average that comes out must be the one that went in:
+\begin{equation}
+  \mb \;=\; \int x\,m(T,x)\,dx .
+  \label{eq:consistency}
+\end{equation}
+\end{mathbox}
+
+\paragraph{Where the equations come from.} \emph{Step~1} is dynamic programming: from $(t,x)$
+the best an investor can do is to choose a position for a short time $h$ and then continue
+optimally from wherever they land,
+\[
+  V(t,x) \;=\; \sup_{\pi}\,\E\bigl[\,V(t+h,X_{t+h})\,\big|\,X_t=x\,\bigr].
+\]
+By It\^o's formula along~\eqref{eq:wealth},
+\[
+  V(t+h,X_{t+h})-V(t,x) \;=\; \int_t^{t+h}\Bigl(\partial_tV+\bigl[rX_s+\pi(\mu-r)\bigr]\partial_xV
+  +\tfrac12\sigma^2\pi^2\,\partial_{xx}V\Bigr)\,ds \;+\; \int_t^{t+h}\sigma\pi\,\partial_xV\,dW_s ,
+\]
+and the last integral has mean zero. Taking expectations, dividing by $h$ and letting $h\to0$
+gives the HJB equation~\eqref{eq:hjb}. The expression in braces is a parabola in $\pi$: an
+expected gain $\pi(\mu-r)\partial_xV$ and a cost of risk $\tfrac12\sigma^2\pi^2\partial_{xx}V$,
+which is negative because $V$ is concave in $x$, like $U$. Its top is~\eqref{eq:pistar}, and
+putting it back leaves
+\begin{equation}
+  \partial_tV + rx\,\partial_xV - \frac{\kappa^2}{2}\,\frac{(\partial_xV)^2}{\partial_{xx}V} = 0,
+  \qquad \kappa=\frac{\mu-r}{\sigma} .
+  \label{eq:hjb-reduced}
+\end{equation}
+It is solved backward from $T$, where $V$ is the utility. The position~\eqref{eq:pistar} is the
+reward of the stock, $(\mu-r)/\sigma^2$, times the investor's tolerance for risk,
+$-\partial_xV/\partial_{xx}V$: where $V$ bends more sharply the investor takes less risk, and
+the penalty makes it bend more sharply just below the average (Figure~\ref{fig:utility}).
+
+\emph{Step~2} follows one investor's wealth forward. For any smooth function $\varphi$,
+It\^o's formula gives
+\[
+  \frac{d}{dt}\,\E\bigl[\varphi(X_t)\bigr] \;=\; \E\Bigl[\,b\,\varphi'(X_t)
+  +\tfrac12\,s^2\,\varphi''(X_t)\Bigr],
+  \qquad b=rx+(\mu-r)\pi^*,\quad s=\sigma\pi^* .
+\]
+With $\E[\varphi(X_t)]=\int\varphi(x)\,m(t,x)\,dx$, integrating by parts turns this into
+\[
+  \int\varphi(x)\,\Bigl[\partial_tm+\partial_x(bm)-\tfrac12\,\partial_{xx}(s^2m)\Bigr]\,dx = 0
+  \qquad\text{for every }\varphi,
+\]
+which is the Fokker--Planck equation~\eqref{eq:fp}, solved forward from $m_0$. Here
+$m$ is the probability density of one investor's wealth. Investors are alike and their luck is
+independent, so by the law of large numbers $m$ is also the share of the population at each
+wealth.
+
+\emph{Step~3} rests on the same law: the population's average is the mean of $m(T,\cdot)$, a
+number that no single investor can move. That is why each investor can take $\mb$ as given in
+step~1.
+
+The three steps form a loop: an expected average goes in, and an average comes out. Let
+$\Phi(\mb)$ be the average final wealth that results when everyone expects $\mb$: the outcome
+of steps~1 and~2. An equilibrium is a fixed point,
+\begin{equation}
+  \Phi(\mb) = \mb ,
+  \label{eq:fixedpoint}
+\end{equation}
+and step~3 checks it (Figure~\ref{fig:loop}). The whole problem thus comes down to finding one
+number, but every evaluation of $\Phi$ requires solving two differential equations.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\small,
+  box/.style={draw=black!55, rounded corners=2pt, fill=black!3, align=center,
+              minimum height=1.35cm, inner sep=5pt}]
+  \node[box, minimum width=2.3cm] (guess) {Expected\\ average $\mb$};
+  \node[box, right=0.95cm of guess, minimum width=3.5cm] (hjb)
+       {\textbf{Step 1: best strategy}\\ HJB, backward from $T$};
+  \node[box, right=1.25cm of hjb, minimum width=3.7cm] (fp)
+       {\textbf{Step 2: population}\\ Fokker--Planck, forward};
+  \node[box, right=1.4cm of fp, minimum width=2.3cm] (out) {Average\\ created $\Phi(\mb)$};
+  \draw[->] (guess) -- (hjb);
+  \draw[->] (hjb) -- node[above, font=\footnotesize] {$\pi^*(t,x)$} (fp);
+  \draw[->] (fp) -- node[above, font=\footnotesize] {$m(T,x)$} (out);
+  \draw[->, rounded corners=3pt] (out.south) -- ++(0,-0.55) -|
+       node[pos=0.25, below, font=\footnotesize]
+       {\textbf{Step 3:} is $\Phi(\mb)=\mb$? If not, try another $\mb$.} (guess.south);
+\end{tikzpicture}
+\caption{The three steps as a loop. An equilibrium is an expected average that reproduces
+itself.}
+\label{fig:loop}
+\end{figure}
+
+
+%======================================================================
+\section{Numerical methods}
+\label{sec:methods}
+
+We solve the loop of Figure~\ref{fig:loop} twice: with finite differences, as a benchmark, and
+with PINNs. Both work on the same rectangle and use the same known values on its sides.
+
+\subsection{Where we solve, and what is known there}
+\label{sec:domain}
+
+Wealth has no natural bounds, but the population stays in a narrow range: without the penalty,
+final wealth has mean 1.11 and standard deviation 0.36. We solve for $t\in[0,1]$ and
+$x\in[-1,3]$, more than five standard deviations on each side (Figure~\ref{fig:domain}).
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\footnotesize,
+  known/.style={line width=1.5pt, draw=ink},
+  open/.style={line width=0.6pt, draw=black!50, dashed}]
+  % Both panels: time runs from X = 0 (t = 0) to X = 5.4 (t = T), wealth from Y = 0 (x = -1)
+  % to Y = 3.2 (x = 3). So Y = 0.8 (x + 1), and the average, x = 1.07, sits at Y = 1.65.
+  % ---------------- the HJB equation
+  \begin{scope}
+    \fill[black!4] (0,0) rectangle (5.4,3.2);
+    % the extra training points: the last tenth of the year, within 0.3 of the average
+    \fill[pinn!40] (4.86,1.41) rectangle (5.4,1.89);
+    \draw[open] (0,0) -- (0,3.2);
+    \draw[known] (0,3.2) -- (5.4,3.2) -- (5.4,0) -- (0,0);
+    \node[above] at (2.7,3.22) {$x=3$: the value without the penalty};
+    \node[below, align=center] at (2.7,-0.02) {$x=-1$: the value of holding\\ the Merton position};
+    \node[rotate=90, anchor=south] at (-0.06,1.6) {$t=0$: what we look for};
+    \node[rotate=90, anchor=north] at (5.48,1.6) {$t=T$: the utility $U$};
+    \node at (2.7,2.72) {\small\textbf{HJB equation}};
+    \node[align=center] (extra) at (2.55,1.65) {extra training points\\ near the average $\mb$};
+    \draw[black!60] (extra.east) -- (4.86,1.65);
+    \draw[->, line width=0.8pt] (3.9,0.5) -- node[above] {solved backward} (1.5,0.5);
+  \end{scope}
+  % ---------------- the Fokker-Planck equation
+  \begin{scope}[xshift=8.4cm]
+    \fill[black!4] (0,0) rectangle (5.4,3.2);
+    % where the investors are: from m_0 (mean 1, two standard deviations) to the end of the year
+    \fill[pinn!18] (0,1.28) -- (5.4,1.18) -- (5.4,2.32) -- (0,1.92) -- cycle;
+    % the initial density, drawn sideways on the left side
+    \filldraw[draw=pinn, fill=pinn!35, line width=0.8pt] (0,1.0)
+         -- plot[domain=1.0:2.2, samples=60] ({-0.8*exp(-((\x-1.6)/0.16)^2/2)}, \x) -- (0,2.2) -- cycle;
+    % a sketch of the final density on the right side: a pile-up just below the average
+    \filldraw[draw=pinn, fill=pinn!35, line width=0.8pt] (5.4,0.75)
+         -- plot[domain=0.75:1.65, samples=50] ({5.4+0.95*exp(-(1.65-\x)/0.17)}, \x)
+         -- (5.57,1.65)
+         -- plot[domain=1.65:2.65, samples=40] ({5.4+0.17*exp(-((\x-1.65)/0.42)^2)}, \x)
+         -- (5.4,2.65) -- cycle;
+    \draw[open] (5.4,0) -- (5.4,3.2);
+    \draw[known] (5.4,3.2) -- (0,3.2) -- (0,0) -- (5.4,0);
+    \node[above] at (2.7,3.22) {no investors this rich: $m=0$};
+    \node[below] at (2.7,-0.02) {nor this poor: $m=0$};
+    \node[rotate=90, anchor=south] at (-0.9,1.6) {$t=0$: the start, $m_0$};
+    \node[rotate=90, anchor=north] at (6.45,1.6) {$t=T$: what we look for};
+    \node at (2.7,2.72) {\small\textbf{Fokker--Planck equation}};
+    \node at (2.7,1.65) {where the investors are};
+    \draw[->, line width=0.8pt] (1.5,0.5) -- node[above] {solved forward} (3.9,0.5);
+  \end{scope}
+\end{tikzpicture}
+\caption{The domain of the two equations: time runs to the right, wealth upward. Thick sides
+carry known values; the dashed side is the unknown. The HJB equation~\eqref{eq:hjb} starts
+from the utility at the end of the year and is solved backward. The Fokker--Planck
+equation~\eqref{eq:fp} starts from the initial wealth and is solved forward.}
+\label{fig:domain}
+\end{figure}
+
+\textbf{For the HJB equation} three sides carry known values. At the end, $t=T$, the value is
+the utility itself. At the top, $x=3$, an investor is so far above the average that the
+penalty cannot reach them, and the value is the one without the penalty. At the bottom,
+$x=-1$, we use the expected utility of an investor who simply holds the Merton position until
+$T$. It is a closed form (Appendix~\ref{app:formulas}), slightly below the true value, and it
+is far from the population: moving this edge from $-1$ to $-3$ changes the strategy where the
+investors are by about 0.001 dollars.
+
+\textbf{For the Fokker--Planck equation} the known side is the start, where the density is
+$m_0$. No investor comes near the top or the bottom.
+
+\subsection{Finite differences, the benchmark}
+\label{sec:fd}
+
+The grid has 800 steps in wealth and 400 in time. The HJB equation is stepped backward from
+$T$ with an implicit scheme. At each step the best position is found by policy iteration:
+guess the position, solve a linear system for $V$, update the position
+with~\eqref{eq:pistar}, and repeat; two rounds are usually enough. The Fokker--Planck
+equation is stepped forward with the transpose of the same discrete operator, which keeps the
+number of investors exactly constant. One evaluation of $\Phi$ takes a quarter of a second,
+and the secant method finds the root of $\Phi(\mb)-\mb$ in five evaluations.
+
+\subsection{Physics-informed neural networks}
+\label{sec:pinn}
+
+A PINN writes the unknown function as a neural network and trains it on the equation itself.
+At points drawn at random we measure by how much the network violates the equation and the
+known side values, add up the squares (the \emph{loss}), and adjust the weights to make the
+loss smaller. Derivatives of the network are exact, by automatic differentiation, and no
+solved examples are needed \citep{raissi2019}.
+
+One evaluation of $\Phi$ takes four steps:
+\begin{enumerate}[label=\arabic*.,itemsep=1pt]
+  \item \textbf{Value network.} Learn the value function for the expected average $\mb$, and
+        read the strategy from it.
+  \item \textbf{Position network.} Make a smooth copy of the strategy, so that it can be
+        differentiated.
+  \item \textbf{Density network.} Learn the distribution of wealth under that strategy.
+  \item \textbf{Average.} Compute $\Phi(\mb)$ from the strategy and the density.
+\end{enumerate}
+An outer search then proposes a new $\mb$ and repeats the four steps until $\Phi(\mb)=\mb$.
+All networks are small: four hidden layers of 64 units with $\tanh$ activations, about
+12\,700 weights. They are trained with Adam \citep{kingma2015} and then polished with L-BFGS
+\citep{liu1989}; Appendix~\ref{app:settings} lists the settings.
+
+\paragraph{1. The value network.} The value function is negative and behaves like an
+exponential of wealth, which is hard for a network to fit. Its logarithm is almost a straight
+line, so the network learns $v=\log(-V)$. Writing $V=-e^{v}$ in~\eqref{eq:hjb-reduced}
+and~\eqref{eq:pistar} gives
+\begin{equation}
+  v_t + rx\,v_x - \frac{\kappa^2}{2}\,\frac{v_x^2}{v_{xx}+v_x^2} = 0,
+  \qquad
+  \pi^* = -\,\frac{\mu-r}{\sigma^2}\;\frac{v_x}{v_{xx}+v_x^2},
+  \label{eq:vform}
+\end{equation}
+where subscripts are derivatives. The network $v_\theta$, with weights $\theta$, is trained on a
+loss with four parts, one for each thing we know. Each part is a mean of squared errors over
+the points of one training step (Figure~\ref{fig:points}):
+\begin{equation}
+\begin{aligned}
+  L(\theta) \;=\;\;
+  &\underbrace{\bigl\langle \mathcal R_\theta^{\,2}\bigr\rangle_{\text{inside}}}_{L_{\text{eq}}}
+  \;+\; \underbrace{\bigl\langle (v_\theta-g)^2\bigr\rangle_{t=T}}_{L_T}\\[2pt]
+  +\;&\underbrace{\bigl\langle (\partial_xv_\theta-g')^2+(\partial_{xx}v_\theta-g'')^2
+        \bigr\rangle_{t=T,\ |x-\mb|>0.05}}_{L_{\text{slopes}}}
+  \;+\; \underbrace{\bigl\langle (v_\theta-v_E)^2\bigr\rangle_{x=-1,\,3}}_{L_{\text{edges}}} .
+\end{aligned}
+\label{eq:loss}
+\end{equation}
+Here $\langle\cdot\rangle$ is the average over the points named below it,
+$g(x)=\log\bigl(-U(x,\mb)\bigr)$ is the final value of $v$, $v_E=\log(-V)$ its known value on
+the edges (Section~\ref{sec:domain}), and $\mathcal R_\theta$ is the left side of the
+equation in~\eqref{eq:vform} for $v_\theta$, divided by $\kappa^2/2$ so that its terms are of
+order one. The four parts count equally.
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Part & What it asks of the network $v_\theta$ & Points per step \\
+\midrule
+$L_{\text{eq}}$ & inside: equation~\eqref{eq:vform} holds & 4000, and 1000 more near $(T,\mb)$ \\
+$L_{T}$ & at $t=T$: $v_\theta$ equals $\log(-U)$ & 1000 \\
+$L_{\text{slopes}}$ & at $t=T$: so do its slope and curvature & the same 1000, except next to $\mb$ \\
+$L_{\text{edges}}$ & at $x=-1$ and $x=3$: the known values & 200 on each edge \\
+\bottomrule
+\end{tabular}
+\end{center}
+Two choices deserve a word. The extra points near $(T,\mb)$ are there because the strategy
+changes fastest where the end of the year and the average meet. The slopes part is there
+because the strategy~\eqref{eq:vform} depends on the curvature of $v$, which the final values
+alone pin down poorly.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/points.pdf}
+\caption{Training the value network. (a) The points of one step, drawn anew at every step:
+blue inside the domain, where the equation is imposed, denser in the box near $(T,\mb)$; black
+on the three sides with known values. (b) The four parts of the loss~\eqref{eq:loss} and their
+total during training.}
+\label{fig:points}
+\end{figure}
+
+\paragraph{2. The position network.} The Fokker--Planck equation~\eqref{eq:fp} contains
+derivatives of the strategy. Taken from the value network they would be third and fourth
+derivatives, which are noisy. Instead we fit a second network $p_\theta$ directly to the
+values of $\pi^*$, by least squares, $\langle(p_\theta-\pi^*)^2\rangle$ over 200\,000 fixed
+points, and differentiate that one.
+
+\paragraph{3. The density network.} We write the density as
+\begin{equation}
+  \log m(t,x) = \log m_0(x) + t\,\psi_\theta(t,x),
+  \label{eq:densitynet}
+\end{equation}
+where $\psi_\theta$ is the network. This form is positive, starts exactly from $m_0$ and is
+negligible at the edges, so none of this has to be learned. Writing $m_\theta$ for this
+density, the loss has two parts,
+\begin{equation}
+  L(\theta) \;=\;
+  \underbrace{\bigl\langle \mathcal F_\theta^{\,2}\bigr\rangle_{\text{inside}}}_{\text{equation}}
+  \;+\; \underbrace{\Bigl\langle \Bigl(\int m_\theta(t,x)\,dx-1\Bigr)^2\Bigr\rangle_{t}}_{\text{total mass}} ,
+  \label{eq:densityloss}
+\end{equation}
+where $\mathcal F_\theta$ is the left side of the Fokker--Planck equation~\eqref{eq:fp} for
+$m_\theta$, at 6000 points (2000 of them where the investors are, $0\le x\le2.2$), and the
+integral, the total number of investors, is taken at 16 random times by the trapezoid rule.
+The second part is needed because $m=0$ also solves the equation.
+
+\paragraph{4. The average.} Multiplying~\eqref{eq:fp} by $x$ and integrating gives the growth
+of the population's average wealth $\mb_t$:
+\begin{equation}
+  \frac{d\mb_t}{dt} \;=\; r\,\mb_t + (\mu-r)\int \pi^*(t,x)\,m(t,x)\,dx ,
+  \label{eq:mean}
+\end{equation}
+interest, plus the extra return of the stock on the average holding. We compute $\Phi(\mb)$ by
+integrating~\eqref{eq:mean} instead of averaging the density network at $T$.
+Equation~\eqref{eq:mean} needs the density only to average the position, and it proved
+steadier: its error was the same in every evaluation, about $-2\times10^{-4}$, while the
+direct average was off by up to $9\times10^{-4}$ in either direction.
+
+\paragraph{The search.} We look for the root of $\Phi(\mb)-\mb$ with the secant method,
+starting from the no-penalty average 1.110. The first evaluation trains the three networks
+from scratch. Later ones start from the previous networks and need far less training. The
+search stops when $|\Phi(\mb)-\mb|<2\times10^{-4}$, about the accuracy of one evaluation.
+
+%======================================================================
+\section{Validation}
+\label{sec:validation}
+
+The game has no closed-form solution, so we validate in a chain: the finite-difference solver
+against the closed form without the penalty, and then the networks against finite
+differences. Table~\ref{tab:checks} collects the checks.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+What is checked & Against & Result \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Finite differences}} \\
+\quad no penalty: $V$ and $\pi^*$ & closed form & agree to $10^{-5}$ \\
+\quad no penalty: equilibrium average & closed form & 1.110202 against 1.110201 \\
+\quad $\lambda=2$: equilibrium average & a grid twice as fine & changes by $1.5\times10^{-6}$ \\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Networks}} \\
+\quad no penalty: $V$ and $\pi^*$ & closed form & within 0.2\% and 0.011 \\
+\quad $\lambda=2$: $V$ and $\pi^*$, for $t\le0.9$ & finite differences & within 0.2\% and 0.07 \\
+\quad $\lambda=2$: density, for $t\le0.5$ & finite differences & within 0.09 (its peak is 2.5) \\
+\quad $\lambda=2$: density at $T$ & finite differences & within 1.5 (its peak is 4.3) \\
+\quad $\lambda=2$: equilibrium average & finite differences & 1.06497 against 1.06513 (0.015\%) \\
+\quad $\lambda=2$: 100\,000 simulated investors & finite differences & average $1.0639\pm0.0009$ against 1.0651 \\
+\bottomrule
+\end{tabular}
+\caption{The checks. Errors are the largest ones where the investors are, $x\in[0,2.2]$; the
+error of $V$ is relative and that of the position $\pi^*$ is in dollars; $\pm$ gives one
+standard error.}
+\label{tab:checks}
+\end{table}
+
+\paragraph{The benchmark is reliable.} Without the penalty the grid reproduces the closed form
+to five digits. With the penalty the equilibrium average changes only in the sixth digit when
+the grid is refined.
+
+\paragraph{The networks agree with it where the solution is smooth.} For most of the year the
+strategy of the value network is within 0.07 dollars of the benchmark, and within 0.005 on
+average. The exception is the very end of the year at the average, where the exact strategy
+jumps (Section~\ref{sec:res-strategy}). A smooth network rounds the jump off. The density
+network then makes the pile-up of investors at the average lower and wider than it is
+(Figures~\ref{fig:strategy} and~\ref{fig:crowd}).
+
+\paragraph{The equilibrium.} Figure~\ref{fig:phi} shows the map $\Phi$ and the search for
+its fixed point. With finite differences $\Phi$ is almost flat and crosses the diagonal once
+(a). The networks reach the diagonal in three evaluations of $\Phi$ (b), and their
+equilibrium is 0.015\% below the benchmark's (c). Near the average the learned strategy holds
+slightly too little stock, so the networks' $\Phi$ comes out a little low and meets the
+diagonal a little to the left.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/phi_map.pdf}
+\caption{The map $\Phi$ from the average investors expect to the average they create
+($\lambda=2$); an equilibrium is where it crosses the diagonal. (a) By finite differences,
+for every expectation: $\Phi$ is almost flat and crosses once. (b) The three evaluations of
+the search with the networks, numbered in order. (c) Close-up of the crossing: the networks'
+$\Phi$ lies a little below the finite-difference one, so they meet the diagonal a little to
+the left.}
+\label{fig:phi}
+\end{figure}
+
+\paragraph{Simulation.} As a last check we simulate 100\,000 investors who follow the learned
+strategy. Each starts from a wealth drawn from $m_0$ and moves through the year in 400 steps
+of length $\Delta t$ by the Euler--Maruyama scheme of~\eqref{eq:wealth}: in each step it
+changes by $\bigl[rX+(\mu-r)\pi^*\bigr]\Delta t+\sigma\pi^*\sqrt{\Delta t}\,Z$, with $Z$ a new
+standard normal draw for every investor and every step. Their final wealth has average
+1.0639, with a standard error of 0.0009, and standard deviation 0.276, against 1.0651 and
+0.278 for the benchmark. This checks the equilibrium without the density network: investors
+who follow the learned strategy end, on average, where they expected to, up to the noise of
+the simulation. Section~\ref{sec:results} uses the same simulated investors to show how wealth
+moves through the year (Figure~\ref{fig:crowd}).
+
+\paragraph{Cost.} The price of the networks is time: eleven minutes on a laptop GPU, against
+about a second for the grid. With one wealth variable the grid is clearly the better tool.
+The networks earn their place in Section~\ref{sec:league}.
+
+
+%======================================================================
+\section{Results}
+\label{sec:results}
+
+All results are for $\lambda=2$ unless stated otherwise. In the figures the solution of the
+networks is the solid blue line and the finite-difference solution the dashed orange one.
+
+\subsection{How an investor invests}
+\label{sec:res-strategy}
+
+Figure~\ref{fig:strategy} shows the best position against wealth at three moments of the
+year. There are three kinds of investors.
+\begin{itemize}
+  \item \textbf{Far above the average}, the investor holds the Merton position. They are very
+        unlikely to end below the average, so the penalty does not concern them.
+  \item \textbf{Near the average}, the investor cuts the position sharply, to about a third of
+        Merton for someone exactly at the average. Just below the average every dollar lost
+        adds to the penalty at an increasing rate, so risk hurts more than it helps. The
+        effect also reaches a little above the average, because an investor there can still
+        fall below.
+  \item \textbf{Far below the average}, the investor holds \emph{more} than Merton. So far
+        behind, each dollar gained removes a lot of penalty, and that makes risk worth taking.
+\end{itemize}
+As the year ends there is less time for luck to change an investor's place, and the dip
+narrows into a cliff: at $T$, the Merton position just above the average and 0.22 dollars just
+below it.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/strategy.pdf}
+\caption{The best position $\pi^*(t,x)$ at three moments of the year: the networks (solid),
+finite differences (dashed) and the Merton position without the penalty (dotted). The shaded
+band holds 98\% of the investors and the vertical line marks their average.}
+\label{fig:strategy}
+\end{figure}
+
+\subsection{What it does to the crowd}
+\label{sec:res-crowd}
+
+Where investors hold little stock, luck barely moves them. Investors who drift into the zone
+just below the average therefore tend to stay there, while those just above it hold more
+stock and are carried away. Over the year the crowd bunches up below the average
+(Figure~\ref{fig:crowd}a). At the end, the density peaks just below the average and drops
+abruptly above it (Figure~\ref{fig:crowd}b). About two investors in three end below the
+average, against one in two without the penalty, and wealth is less spread out: its standard
+deviation falls from 0.36 to 0.28.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/crowd.pdf}
+\caption{The crowd. (a) The density of wealth over the year from the density network, with
+the paths of 22 simulated investors and the population's average (dashed). (b) Wealth at the
+end of the year: density network (solid), finite differences (dashed), the histogram of
+100\,000 simulated investors who follow the learned strategy, and the bell curve without the
+penalty (dotted).}
+\label{fig:crowd}
+\end{figure}
+
+\subsection{What the fear costs}
+\label{sec:res-cost}
+
+Averaged over the population, investors hold about half of the Merton position all year:
+roughly 0.75 dollars in the stock instead of 1.5. Half the stock means half the extra return.
+Without the penalty the population earns 11.0\% (2\% from the bank and 9\% from the stock);
+with it, 6.5\%. The caution is collective and self-defeating: the average that everyone tries
+to keep up with falls too.
+
+\subsection{Expectations barely matter}
+\label{sec:res-robust}
+
+The map $\Phi$ of Figure~\ref{fig:phi}a is almost flat. Whatever average investors expect,
+from 0 to 2.2, the average they create lies between 1.06 and 1.12. So $\Phi$ crosses the
+diagonal only once: there is a single equilibrium. It is also robust, because even a crowd
+with very wrong expectations ends close to it. And it is why the search needs so few
+evaluations.
+
+\subsection{A weaker or stronger penalty}
+\label{sec:res-sweep}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/sweep.pdf}
+\caption{The equilibrium for penalty strengths $\lambda$ from 0 to 10, by finite differences
+(dashed), with the networks' equilibrium at $\lambda=2$ (dot). (a) The population's return
+for the year. (b) The standard deviation of final wealth. (c) The density of final wealth for
+five values of $\lambda$.}
+\label{fig:sweep}
+\end{figure}
+
+Figure~\ref{fig:sweep} repeats the equilibrium for $\lambda$ from 0 to 10. Most of the damage
+is done by mild penalties: $\lambda=1$ already lowers the return from 11.0\% to 7.4\%, and
+$\lambda=10$ only takes it to 5.4\%. The spread of final wealth falls in the same way, from
+0.36 to 0.27. A stronger penalty mostly sharpens the pile-up below the average
+(Figure~\ref{fig:sweep}c).
+
+%======================================================================
+\section{Extension: a group of \texorpdfstring{$N$}{N} investors who watch each other}
+\label{sec:league}
+
+The mean-field game describes a crowd so large that no single investor matters. Real
+comparisons often happen in small groups: a few funds competing for the same clients, or a
+team of traders ranked against each other. This section solves the same game for a group of
+$N$ investors, each of whom sees the wealth of all the others. It is also the part of the
+project where neural networks are no longer a choice but a necessity.
+
+\subsection{What changes in a small group}
+\label{sec:league-idea}
+
+Three things change when the crowd becomes a group (Figure~\ref{fig:game}).
+\begin{itemize}
+  \item \textbf{I am part of the average.} If I fall behind, I drag the bar down with me, and
+        the fewer we are, the more I drag it: in a pair, losing a dollar widens my gap by only
+        fifty cents.
+  \item \textbf{The bar is random.} With few investors the group's average depends on their
+        luck. In a crowd it is practically a fixed number.
+  \item \textbf{I can see my rivals.} What I hold in the stock can change as they move: if one
+        pulls ahead, I can react at once. In a crowd I only aim at a bar known in advance.
+\end{itemize}
+As $N$ grows all three effects fade, and the mean-field game returns.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/league_game.pdf}
+\caption{One game for three group sizes, played with the trained rules: the wealth of every
+investor (blue) and the group's average, the bar they are compared with (black). In grey, the
+bar in 40 other games. In a pair the bar depends on luck; in a group of twenty it is almost
+the same in every game.}
+\label{fig:game}
+\end{figure}
+
+\subsection{The game}
+\label{sec:league-game}
+
+There are $N$ identical investors. Each has a wealth that follows~\eqref{eq:wealth} with its
+own independent luck, and each maximises $\E\bigl[U(X^i_T,\bar X_T)\bigr]$ with the
+utility~\eqref{eq:utility}, where the bar is now the group's own average,
+$\bar X_T=\frac1N\sum_kX^k_T$. Everybody sees everybody's wealth at all times.
+
+A strategy is therefore a rule $\pi(t,x,y)$: the dollars I hold at time $t$ when my wealth is
+$x$ and my $N-1$ rivals have wealths $y=(y_1,\dots,y_{N-1})$. We look for a symmetric Nash
+equilibrium: one rule such that, if all my rivals follow it, following it is also the best I
+can do.
+
+\paragraph{The penalty, measured against my rivals.} Let $\yb$ be the average wealth of my
+rivals. The group's average is $\bar x=\bigl(x+(N-1)\yb\bigr)/N$, so my distance to it is
+\[
+  \bar x-x \;=\; \Bigl(1-\frac1N\Bigr)(\yb-x) .
+\]
+I am closer to the group's average than to my rivals' average, because I am part of the
+group. The penalty is the square of this distance, so
+\begin{equation}
+  U \;=\; -e^{-\gamma x} - \frac{\lambda_N}{2}\bigl((\yb-x)^+\bigr)^2,
+  \qquad
+  \lambda_N = \lambda\Bigl(1-\frac1N\Bigr)^2 .
+  \label{eq:lambdaN}
+\end{equation}
+This is the utility of the mean-field game with the bar at my rivals' average and a weaker
+penalty. In a pair the penalty is four times weaker; with $\lambda=2$, $\lambda_N$ is 0.50,
+0.89, 1.28, 1.62 and 1.81 for $N=2$, 3, 5, 10 and 20.
+
+\subsection{The equation, and why a grid cannot solve it}
+\label{sec:league-eq}
+
+Let $V(t,x,y)$ be my best expected utility when my rivals follow the rule, and $v=\log(-V)$ as
+before. My wealth and each rival's now move at the same time, and the HJB equation becomes
+\begin{equation}
+  \underbrace{v_t + rx\,v_x - \frac{\kappa^2}{2}\frac{v_x^2}{v_{xx}+v_x^2}}_{\text{as in
+  \eqref{eq:vform}}}
+  \;+\; \underbrace{\sum_{j=1}^{N-1}\Bigl[\bigl(ry_j+\pi_j(\mu-r)\bigr)v_{y_j}
+  + \frac{\sigma^2}{2}\,\pi_j^2\,\bigl(v_{y_jy_j}+v_{y_j}^2\bigr)\Bigr]}_{\text{two terms per
+  rival}} \;=\; 0,
+  \label{eq:np-hjb}
+\end{equation}
+with the final condition
+$v(T,x,y)=g_N(x,\yb)=\log\bigl(e^{-\gamma x}+\tfrac{\lambda_N}{2}((\yb-x)^+)^2\bigr)$.
+The derivation is in Appendix~\ref{app:np-hjb}: the same steps as for the crowd, with $N$
+wealths instead of one. Here $\pi_j$ is what rival $j$ holds: the same rule, read from their seat, with their wealth in
+my place and mine among their rivals. My own best position is still given
+by~\eqref{eq:vform}. The rivals' positions come from the solution itself, and that is what
+makes this a game.
+
+No Fokker--Planck equation is needed, because the rivals are already in the state.
+
+\Needspace{8\baselineskip}
+The difficulty is the number of variables: $N$ wealths instead of one. Our grid used 800
+points for wealth. With $N$ wealths it needs $800^N$ points at every time step:
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Investors $N$ & 1 & 2 & 3 & 4 & 10 \\
+\midrule
+Grid points per time step & 800 & $6\times10^{5}$ & $5\times10^{8}$ & $4\times10^{11}$ & $10^{29}$ \\
+Memory per time step & 6 KB & 5 MB & 4 GB & 3 TB & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+A grid is feasible for two investors, barely for three, and not beyond. A network has no
+grid. It is trained on sampled situations, and each new rival only adds two terms to the
+equation.
+
+\subsection{Method: play in rounds until the rule stops changing}
+\label{sec:league-method}
+
+Equation~\eqref{eq:np-hjb} cannot be trained as it stands, because the rivals' positions
+$\pi_j$ come from the very rule we are looking for. We break the circle by playing in rounds
+(Figure~\ref{fig:league-loop}): the rivals' rule is held fixed while I learn my best response
+to it, then the rivals adopt the new rule, and the round is played again until the rule stops
+changing. This is fictitious play \citep{han2020}. Each round has four steps.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\small,
+  box/.style={draw=black!55, rounded corners=2pt, fill=black!3, align=center,
+              minimum height=1.4cm, text width=2.75cm, inner sep=3pt},
+  netbox/.style={box, draw=pinn, fill=pinn!8}]
+  \node[box] (start) {\textbf{Start}\\ the rivals hold\\ Merton, $\pi_0=\pi_M$};
+  \node[box, right=0.25cm of start] (copy) {\textbf{1. Copy, freeze}\\ the rivals play\\ $\pi_{k-1}$, fixed};
+  \node[netbox, right=0.25cm of copy] (train) {\textbf{2. Train}\\ $v_\theta$: my best\\ response to them};
+  \node[box, right=0.25cm of train] (rule) {\textbf{3. New rule}\\ $\pi_k$, read\\ from $v_\theta$};
+  \node[box, right=0.25cm of rule] (cmp) {\textbf{4. Compare}\\ has $\Delta_k$ stopped\\ halving?};
+  \foreach \a/\b in {start/copy, copy/train, train/rule, rule/cmp} \draw[->] (\a) -- (\b);
+  \draw[->, rounded corners=3pt] (cmp.south) -- ++(0,-0.45) -|
+       node[pos=0.25, below, font=\footnotesize] {no: the rivals copy the new rule, and round $k+1$ starts}
+       (copy.south);
+  \draw[->] (cmp.north) -- ++(0,0.4) node[above, font=\footnotesize] {yes: $\pi_k$ is the equilibrium};
+\end{tikzpicture}
+\caption{The rounds: the rivals play a frozen copy of the last rule, I learn my best response
+to them, and the new rule is compared with the old one.}
+\label{fig:league-loop}
+\end{figure}
+
+\paragraph{1. Copy and freeze.} In a symmetric equilibrium everyone uses the same rule, so the
+rivals need no network of their own. In round~$k$ every rival plays a copy of the rule of the
+round before, $\pi_{k-1}$, read from their own seat:
+\begin{equation}
+  \pi_j \;=\; \pi_{k-1}\bigl(t,\;y_j,\;y^{(j)}\bigr), \qquad j=1,\dots,N-1,
+  \label{eq:copy}
+\end{equation}
+where $y^{(j)}$ holds the wealths of everyone except rival~$j$, mine included. In round~1
+there is no rule yet, and the rivals hold the Merton position~\eqref{eq:merton}: the rule
+without the penalty, exact, with nothing to train. The copy is frozen: its weights do not
+change during the round. At every situation the rivals' positions are then known numbers,
+and~\eqref{eq:np-hjb} is an ordinary HJB equation for my value alone.
+
+\paragraph{2. Train my best response.} The network $v_\theta$ learns~\eqref{eq:np-hjb} with the
+frozen rivals, as in Section~\ref{sec:pinn}. Round~1 starts from a new network; every later
+round continues from the network of the round before, with about a fifth of the training steps
+(Appendix~\ref{app:settings}). Three things change with many wealths: the network, the
+training situations and the loss.
+
+\emph{A network that ignores the order of the rivals.} My situation is the same whether my
+rivals have 1.2 and 0.9 or 0.9 and 1.2. We build this into the network
+\citep{zaheer2017,germain2022}, as in Figure~\ref{fig:net}. A small network $\phi$ turns each
+rival's wealth into 32 numbers, the same $\phi$ for every rival. These summaries are averaged
+number by number, so the final network always receives 32 numbers, whatever $N$ is. One
+average would not be enough, because each rival invests according to their own wealth: rivals
+at 0.5 and 1.5 have the same average as rivals at 1.0 and 1.0, but not the same average squared
+wealth. Well-chosen averages lose nothing but the order: those of the first $N-1$ powers of the
+wealth already recover all $N-1$ wealths \citep{zaheer2017,germain2022}, so 32 leave room for
+groups of up to 20. The final network $\rho$ receives the time, my wealth, my rivals' average
+$\yb$ and the averaged summary:
+\begin{equation}
+  v_\theta(t,x,y) \;=\; \rho\Bigl(t,\;x,\;\yb,\;\frac{1}{N-1}\sum_{j=1}^{N-1}\phi(y_j)\Bigr) .
+  \label{eq:deepsets}
+\end{equation}
+An average does not depend on the order, so neither does the output. The network has about
+17\,000 weights whatever $N$ is. The average $\yb$ is also given directly because the kink of
+the final utility sits exactly at $x=\yb$.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\small,
+  net/.style={draw=black!55, rounded corners=2pt, fill=pinn!14, minimum height=0.55cm,
+              minimum width=0.9cm},
+  op/.style={draw=black!55, rounded corners=7pt, fill=black!4, minimum height=0.6cm,
+             inner xsep=6pt}]
+  % the rivals, one summary network each, and their average
+  \node[anchor=east] (y1) at (0,0.9) {$y_1$};
+  \node[anchor=east] (y2) at (0,0.2) {$y_2$};
+  \node[anchor=east] (yd) at (-0.15,-0.4) {$\vdots$};
+  \node[anchor=east] (yn) at (0,-1.1) {$y_{N-1}$};
+  \node[net] (p1) at (1.6,0.9) {$\phi$};
+  \node[net] (p2) at (1.6,0.2) {$\phi$};
+  \node (pd) at (1.6,-0.4) {$\vdots$};
+  \node[net] (pn) at (1.6,-1.1) {$\phi$};
+  \foreach \a/\b in {y1/p1, y2/p2, yn/pn} \draw[->] (\a) -- (\b);
+  \node[op] (avg) at (4.0,-0.1) {average};
+  \foreach \b in {p1, p2, pn} \draw[->] (\b.east) -- (avg);
+  % the final network and its four inputs
+  \node[net, minimum height=3.0cm, minimum width=1.3cm] (rho) at (8.4,0.85) {$\rho$};
+  \draw[->] (avg) -- node[above, font=\footnotesize] {32 numbers} (rho.west |- avg);
+  \node[anchor=east] (t) at (6.3,2.05) {time $t$};
+  \node[anchor=east] (x) at (6.3,1.5) {my wealth $x$};
+  \node[anchor=east] (yb) at (6.3,0.95) {my rivals' average $\yb$};
+  \foreach \a in {t, x, yb} \draw[->] (\a) -- (rho.west |- \a);
+  \node[anchor=west] (v) at (10.2,0.85) {$v_\theta(t,x,y)$};
+  \draw[->] (rho) -- (v);
+  \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (-0.95,1.15) -- (-0.95,-1.35)
+       node[midway, left=6pt, align=right, font=\footnotesize] {my rivals'\\ wealths};
+  \node[font=\footnotesize, align=center] at (1.6,-1.85) {the same small\\ network for each};
+  \node[font=\footnotesize, align=center] at (8.4,-0.95) {4 layers of 64};
+\end{tikzpicture}
+\caption{The symmetric network. Each rival goes through the same summary network $\phi$ and
+the summaries are averaged, so the order of the rivals cannot matter.}
+\label{fig:net}
+\end{figure}
+
+\emph{Training situations where groups actually are.} A training situation is a time and the
+$N$ wealths, $(t,x,y)$. For the crowd we spread the points over a rectangle
+(Figure~\ref{fig:points}). With $N$ wealths a box no longer works: almost all of it is made of
+situations that never happen, such as twenty investors scattered at random between $-1$ and 3,
+and it has no sides where the value is known. Instead, every training step draws 6000 new
+situations of four types, shown in miniature in Figure~\ref{fig:league-points}a. Below, $M(t)$
+and $S(t)$ are the mean and standard deviation of the population without the penalty.
+\begin{itemize}
+  \item \textbf{A, groups} (2000). A realistic group at a random time: first its centre
+        $c=M(t)+\mathcal U[-0.3,0.3]$ and its width $s=S(t)\,\mathcal U[0.5,1.5]$, then the
+        $N$ wealths from $\mathcal N(c,s^2)$.
+  \item \textbf{B, someone far} (2000). The same, with one wealth, mine or a rival's, moved
+        anywhere in $[-1.5,\,3.5]$ (the rings). Luck sometimes leaves one investor far from
+        the others, and the network must know what to do then.
+  \item \textbf{Kink} (1000). Close to the end of the year, $t\ge0.9$, with my wealth within
+        0.3 of my rivals' average $\yb$. There the rule changes fastest, because at $T$ it
+        jumps.
+  \item \textbf{Final} (1000). At $t=T$, half of type A and half of type B. There the final
+        utility is imposed.
+\end{itemize}
+Step after step the situations pile up where groups really are
+(Figure~\ref{fig:league-points}b): around the population, with a few far away and many near
+the end of the year.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/league_points.pdf}
+\caption{The training situations, for a group of five. (a) One training step in miniature:
+six situations instead of 6000, in the same proportions. Each column is one situation, the
+wealths of me and my four rivals at one time, written under it; a ring marks the wealth that
+was moved far away. (b) 900 situations drawn by the training code, on the plane of time and
+wealth; the grey band is the population without the penalty.}
+\label{fig:league-points}
+\end{figure}
+
+\emph{The loss} is the one of the crowd~\eqref{eq:loss} without the edges, since there is no
+box:
+\begin{equation}
+\begin{aligned}
+  L(\theta) \;=\;\;
+  &\underbrace{\bigl\langle \mathcal R_\theta^{\,2}\bigr\rangle_{\text{A, B, kink}}}_{L_{\text{eq}}}
+  \;+\; \underbrace{\bigl\langle (v_\theta-g_N)^2\bigr\rangle_{\text{final}}}_{L_T}\\[2pt]
+  +\;&\underbrace{\bigl\langle (\partial_xv_\theta-g_N')^2+(\partial_{xx}v_\theta-g_N'')^2
+        \bigr\rangle_{\text{final},\ |x-\yb|>0.05}}_{L_{\text{slopes}}} .
+\end{aligned}
+\label{eq:np-loss}
+\end{equation}
+Here $\mathcal R_\theta$ is the left side of~\eqref{eq:np-hjb} for $v_\theta$, divided by
+$\kappa^2/2$, with the rivals' positions~\eqref{eq:copy} entering as fixed numbers; $g_N$ is the
+final value of $v$, and $g_N'$, $g_N''$ its derivatives in $x$.
+
+\paragraph{3. Read the new rule.} The new rule comes from the trained network by the same
+formula as for the crowd,~\eqref{eq:vform}:
+\[
+  \pi_k(t,x,y) \;=\; -\,\frac{\mu-r}{\sigma^2}\;
+  \frac{\partial_xv_\theta}{\partial_{xx}v_\theta+(\partial_xv_\theta)^2} .
+\]
+
+\paragraph{4. Compare, and stop or play again.} We measure how much the rule moved in the
+round, on $n=20\,000$ fixed check situations $s_i=(t_i,x_i,y_i)$, the same in every round, with
+times up to 0.9 and every wealth drawn from the population without the penalty:
+\begin{equation}
+  \Delta_k \;=\; \frac1n\sum_{i=1}^{n}\bigl|\pi_k(s_i)-\pi_{k-1}(s_i)\bigr| .
+  \label{eq:delta}
+\end{equation}
+A change of zero would mean an equilibrium, since $\pi_k$ would be the best response to itself,
+but the training noise of each round keeps it slightly above zero. So we stop when the change no
+longer halves, $\Delta_k\ge\tfrac12\Delta_{k-1}$, and accept the rule if $\Delta_k<0.02$
+dollars: four or five rounds were enough for every group size (Figure~\ref{fig:rounds}a).
+
+Training took from 10 minutes for $N=2$ to 56 for $N=20$ on a laptop GPU
+(Table~\ref{tab:league}).
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/league_rounds.pdf}
+\caption{How the rounds converge. (a) The change of the rule in each round, $\Delta_k$, for
+every group size. (b) My rule at the start of the year after each round, for $N=5$, with my
+rivals spread like the population: the first round does most of the work.}
+\label{fig:rounds}
+\end{figure}
+\FloatBarrier  % the rounds figure stays in this subsection, before the next heading
+
+\subsection{Results}
+\label{sec:league-results}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/league_rule.pdf}
+\caption{The equilibrium rule. (a) My position at the start of the year for every group
+size, with my rivals spread like the population; dashed, the mean-field game; dotted, the
+Merton position. (b) For $N=5$ at mid-year, against my wealth and my rivals' average: the
+valley follows the diagonal.}
+\label{fig:league-rule}
+\end{figure}
+
+\paragraph{Smaller groups fear less.} Figure~\ref{fig:league-rule}a shows my rule at the
+start of the year for every group size. The dip near my rivals' average is shallower in
+smaller groups: at its lowest point an investor in a pair holds 0.87 dollars, in a group of
+five 0.63 and in a group of twenty 0.47, against 0.43 in the mean-field game. The reason
+is~\eqref{eq:lambdaN}: in a pair, an investor who is $d$ behind their rival is only $d/2$
+behind the average.
+
+\paragraph{The dip follows the rivals.} In the mean-field game the bar is a number fixed in
+advance. Here it moves with the rivals, and the rule follows it: the dip sits where my wealth
+meets my rivals' average, wherever that is (Figure~\ref{fig:league-rule}b).
+
+\paragraph{Checks.} Each group size was trained only once, with one random seed, but the rule
+passes the checks we can make: at the end of the year, where it is known in closed form, the
+network matches it to 0.01--0.02 dollars on average away from the kink, and as $N$ grows it
+approaches the mean-field rule (Figure~\ref{fig:league-rule}a). We also tested, without showing
+it here, a game with an exact solution \citep{lacker2019}: for a group of five the network stays
+within 0.002 dollars of the exact rule on average.
+
+\paragraph{An observation: the weaker penalty approximates the group.} For each $N$ we
+simulate games with 100\,000 investors in total (Table~\ref{tab:league},
+Figure~\ref{fig:league-group}a). The group's average final wealth stays within the simulation
+error of the equilibrium of the mean-field game solved with $\lambda_N$ in place of $\lambda$,
+and the spreads agree to within 1\%. For $\lambda=2$, the only value we tried, this simpler
+game therefore approximates the group as a whole well, but it is not clear why. Rewriting the
+penalty with $\lambda_N$ is exact, yet the random bar and the reaction to the rivals of
+Section~\ref{sec:league-idea} are still there. Solving the game shows that they barely move
+these numbers; we have no proof that this holds for other parameters. A pair earns 8.6\%,
+about halfway between the 6.5\% of the crowd and the 11.0\% of investors who do not compare.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/league_group.pdf}
+\caption{(a) The group's average final wealth: simulated games (dots) and the mean-field
+game at the reduced penalty $\lambda_N$ (dashed). (b) The share of their utility that one
+investor loses by ignoring the group. Bars are two standard errors.}
+\label{fig:league-group}
+\end{figure}
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{@{}rcccccccc@{}}
+\toprule
+ & & \multicolumn{3}{c}{Training} & \multicolumn{2}{c}{Average final wealth}
+ & \multicolumn{2}{c}{Spread of final wealth} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+$N$ & $\lambda_N$ & rounds & last $\Delta$ & minutes & game & mean field at $\lambda_N$
+ & game & mean field at $\lambda_N$ \\
+\midrule
+2 & 0.50 & 5 & 0.005 & 10 & 1.0856 & 1.0850 & 0.308 & 0.308 \\
+3 & 0.89 & 5 & 0.011 & 11 & 1.0768 & 1.0762 & 0.293 & 0.293 \\
+5 & 1.28 & 4 & 0.006 & 14 & 1.0714 & 1.0708 & 0.284 & 0.285 \\
+10 & 1.62 & 4 & 0.006 & 23 & 1.0672 & 1.0677 & 0.279 & 0.281 \\
+20 & 1.81 & 4 & 0.003 & 56 & 1.0655 & 1.0663 & 0.277 & 0.279 \\
+$\infty$ & 2.00 & & & & & 1.0651 & & 0.278 \\
+\bottomrule
+\end{tabular}
+\caption{The $N$-player game ($\lambda=2$). The game columns come from simulating the trained
+rules (100\,000 investors per $N$; the standard error of the average is about 0.0009). The
+mean-field columns are finite-difference equilibria at the reduced penalty $\lambda_N$.}
+\label{tab:league}
+\end{table}
+
+\paragraph{When is the mean-field game enough?} Suppose one investor ignores the group and
+uses the mean-field rule of Section~\ref{sec:results} while the others play the equilibrium
+(Figure~\ref{fig:league-group}b). In a pair this costs them 0.8\% of their utility, as much
+as ignoring the penalty altogether. In a group of five it costs 0.25\%. From ten investors on
+it costs about 0.1\%, which the simulation can hardly tell from zero (its standard error is
+0.06\%). For groups of ten or more the mean-field game is a good description. For smaller
+groups it overstates the fear. The cost may look small, but the game covers a single year: an
+investor who keeps the wrong rule pays it again every year, and it adds up.
+
+%======================================================================
+\Needspace{10\baselineskip}
+\section{Limitations and conclusion}
+\label{sec:conclusion}
+
+\paragraph{Limitations.}
+\begin{itemize}
+  \item \textbf{The model is stylised.} Investors are identical, their luck is independent
+        (there is no market-wide shock) and they are compared only once, at the end of the
+        year. The strength $\lambda$ of the penalty is not calibrated to data.
+  \item \textbf{The networks are least accurate at the average.} At the end of the year the
+        exact strategy jumps there, and the networks round the jump off, which lowers the
+        pile-up in the density. Through the year their strategy is also slightly too cautious
+        there, which leaves the equilibrium 0.015\% low. With one wealth variable they are
+        also hundreds of times slower than a grid.
+  \item \textbf{The $N$-player results} rest on one training per group size and have no
+        independent benchmark for the game with the penalty. A grid solution for $N=2$ and a
+        second seed are the natural next checks.
+\end{itemize}
+
+\paragraph{Conclusion.} We studied investors who are penalised for ending the year below the
+average. The penalty does not make them cautious everywhere, only near the average, where they
+hold about a third of the stock they would otherwise hold; investors far above the average
+ignore it, and those far below take extra risk to catch up. Since the cautious investors near
+the average barely move, the crowd piles up just below it: about two investors in three end
+the year behind, instead of one in two. The fear of falling behind leaves more investors
+behind, not fewer. The equilibrium is unique and hardly depends on what investors expect.
+
+With one wealth variable, physics-informed networks reproduce the finite-difference equilibrium
+to 0.015\%, though a grid is faster. The networks earn their place in the game with $N$
+investors who watch each other, where every investor adds a variable: one symmetric network,
+trained in rounds, solves groups of up to twenty, far beyond the reach of a grid. Smaller
+groups fear less, because each investor is part of the average they are compared with, which
+weakens the penalty by the factor $(1-1/N)^2$. From about ten investors on, playing the
+mean-field rule costs an investor very little, while in a pair it costs as much utility as
+ignoring the penalty altogether. The mean-field game is therefore a good guide for a large
+market, but for a handful of rivals, such as a few funds competing for the same clients, it
+overstates the fear.
+
+%======================================================================
+\appendix
+\section{Closed forms}
+\label{app:formulas}
+
+\paragraph{Without the penalty.} The value function and the population are explicit:
+\[
+  V_M(t,x) = -\exp\Bigl(-\gamma x\,e^{r(T-t)} - \tfrac12\kappa^2(T-t)\Bigr),
+  \qquad
+  X_t \sim \mathcal N\Bigl(e^{rt}+\tfrac{\kappa^2}{\gamma}\,t\,e^{r(t-T)},\;
+  0.2^2e^{2rt}+\tfrac{\kappa^2}{\gamma^2}\,t\,e^{2r(t-T)}\Bigr),
+\]
+with the position $\pi_M(t)$ of~\eqref{eq:merton}. $V_M$ is the value used at the upper edge
+$x=3$.
+
+\paragraph{The lower edge.} An investor who holds $\pi_M$ from $(t,x)$ until $T$ ends with
+normally distributed wealth, with mean $M=xe^{r(T-t)}+\kappa^2(T-t)/\gamma$ and standard
+deviation $S=\kappa\sqrt{T-t}/\gamma$. With $d=\mb-M$, their expected utility is
+\[
+  V_{\text{low}}(t,x) = -e^{-\gamma M+\gamma^2S^2/2}
+  - \frac{\lambda}{2}\Bigl[(d^2+S^2)\,\mathcal N\bigl(\tfrac dS\bigr)
+  + d\,S\,\mathcal N'\bigl(\tfrac dS\bigr)\Bigr],
+\]
+where $\mathcal N$ is the standard normal distribution function and $\mathcal N'$ its
+density. This is the value used at $x=-1$. It is exact at $t=T$ and when $\lambda=0$.
+
+\paragraph{The end of the year.} At $t=T$ the value is the utility, and~\eqref{eq:pistar}
+gives the position in closed form:
+\[
+  \pi^*(T,x) = \frac{\mu-r}{\sigma^2}\cdot
+  \frac{\gamma e^{-\gamma x}+\lambda(\mb-x)}{\gamma^2e^{-\gamma x}+\lambda}
+  \quad\text{for } x<\mb,
+  \qquad
+  \pi^*(T,x)=\frac{\mu-r}{\gamma\sigma^2} \quad\text{for } x\ge\mb .
+\]
+This is the cliff of Figure~\ref{fig:strategy}c. With $\yb$ and $\lambda_N$ in place of $\mb$
+and $\lambda$, it also holds in the $N$-player game.
+
+\section{Training settings}
+\label{app:settings}
+
+\begin{center}
+\small
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.19\textwidth}>{\raggedright\arraybackslash}p{0.31\textwidth}>{\raggedright\arraybackslash}p{0.31\textwidth}@{}}
+\toprule
+Network & Learns & Loss (points per step) & Training from scratch \\
+\midrule
+value & $v=\log(-V)$ & equation (5000), final values and slopes (1000), edges (400)
+  & Adam 10\,000 steps, then L-BFGS 500 \\
+position & $\pi^*$ & least squares on 200\,000 fixed points
+  & Adam 30\,000, then L-BFGS 500 \\
+density & $\psi_\theta$ in~\eqref{eq:densitynet} & equation (6000), total mass (16 times)
+  & Adam 10\,000, then L-BFGS 500 \\
+$N$-player & $v=\log(-V)$, form~\eqref{eq:deepsets} & equation (5000), final values and
+  slopes (1000) & round 1 as the value network; then Adam 2000, L-BFGS 200 \\
+\bottomrule
+\end{tabular}
+\end{center}
+All networks use $\tanh$ activations and inputs rescaled to $[-1,1]$. The Adam step size
+shrinks from $10^{-3}$ to $10^{-4}$ during training ($10^{-5}$ for the position network). In
+the equilibrium search, evaluations after the first start from the previous networks and
+train for about a fifth of the steps. In the $N$-player game the stop test starts at round~3,
+there are at most six rounds, and the threshold $\Delta_k<0.02$ moves the average final wealth
+by only about $(\mu-r)T\times0.02\approx0.001$, by~\eqref{eq:mean}. The code is in the project repository, in
+\texttt{src/mfg/} and \texttt{configs/}.
+
+\section{Derivation of \texorpdfstring{equation~(\ref*{eq:np-hjb})}{the N-player equation}}
+\label{app:np-hjb}
+
+We derive~\eqref{eq:np-hjb} as the crowd's equation in Section~\ref{sec:equilibrium}, but with
+$N$ wealths instead of one. My wealth and each rival's follow~\eqref{eq:wealth}, each with its
+own luck:
+\[
+  dX = \bigl[rX+\pi(\mu-r)\bigr]dt + \sigma\pi\,dW, \qquad
+  dY_j = \bigl[rY_j+\pi_j(\mu-r)\bigr]dt + \sigma\pi_j\,dW_j,
+\]
+with $W,W_1,\dots,W_{N-1}$ independent. I choose $\pi$; the rivals' positions $\pi_j$ come from
+their rule, which is held fixed. My value is
+$V(t,x,y)=\sup_\pi\E\bigl[U(X_T,\bar X_T)\,\big|\,X_t=x,\,Y_t=y\bigr]$, and at $t=T$ it is the
+utility~\eqref{eq:lambdaN}.
+
+\paragraph{Step 1: the expected change of $V$.} By dynamic programming, the best I can do is to
+choose a position for a short time $dt$ and then continue optimally, so $\sup_\pi\E[dV]=0$,
+where $dV$ is the change of $V$ in that time. It\^o's formula gives $\E[dV]$: expanding $V$ to
+second order in time and in the $N$ wealths, the squares of the luck stay,
+$(dW)^2=(dW_j)^2=dt$, while products of independent lucks average to zero, so there are no
+cross terms. Hence
+\begin{equation}
+\begin{aligned}
+  \frac{\E[dV]}{dt} \;=\; \partial_tV &+ \bigl[rx+\pi(\mu-r)\bigr]\partial_xV
+  + \tfrac12\sigma^2\pi^2\,\partial_{xx}V\\
+  &+ \sum_{j=1}^{N-1}\Bigl(\bigl[ry_j+\pi_j(\mu-r)\bigr]\partial_{y_j}V
+  + \tfrac12\sigma^2\pi_j^2\,\partial_{y_jy_j}V\Bigr).
+\end{aligned}
+\label{eq:np-drift}
+\end{equation}
+Each wealth brings the same two terms: its drift times the slope of $V$, and half its variance
+times the curvature. The first line is the crowd's; the sum is new, the drift and the luck of
+each rival.
+
+\paragraph{Step 2: the equation for $V$.} Only the first line contains my $\pi$; the rivals'
+terms depend on where everybody is, not on what I hold. The supremum over $\pi$ is therefore
+the parabola of Section~\ref{sec:equilibrium}, with its top at~\eqref{eq:pistar}, and
+$\sup_\pi\E[dV]=0$ becomes
+\begin{equation}
+  \partial_tV + rx\,\partial_xV - \frac{\kappa^2}{2}\,\frac{(\partial_xV)^2}{\partial_{xx}V}
+  + \sum_{j=1}^{N-1}\Bigl(\bigl[ry_j+\pi_j(\mu-r)\bigr]\partial_{y_j}V
+  + \tfrac12\sigma^2\pi_j^2\,\partial_{y_jy_j}V\Bigr) = 0 ,
+  \label{eq:np-hjb-V}
+\end{equation}
+which is the crowd's equation~\eqref{eq:hjb-reduced} with the rivals' terms added.
+
+\paragraph{Step 3: the same equation for $v=\log(-V)$.} With $V=-e^{v}$ the chain rule gives
+\[
+  \partial_tV=-e^{v}v_t,\qquad \partial_xV=-e^{v}v_x,\qquad
+  \partial_{xx}V=-e^{v}\bigl(v_{xx}+v_x^2\bigr),
+\]
+and the same in each $y_j$. Putting these into~\eqref{eq:np-hjb-V} and dividing by $-e^{v}$:
+\[
+  v_t + rx\,v_x - \frac{\kappa^2}{2}\frac{v_x^2}{v_{xx}+v_x^2}
+  + \sum_{j=1}^{N-1}\Bigl[\bigl(ry_j+\pi_j(\mu-r)\bigr)v_{y_j}
+  + \frac{\sigma^2}{2}\,\pi_j^2\,\bigl(v_{y_jy_j}+v_{y_j}^2\bigr)\Bigr] = 0 .
+  \tag{\ref*{eq:np-hjb}}
+\]
+This is equation~\eqref{eq:np-hjb}, the one the network is trained on, and at $t=T$,
+$v=\log(-U)$ is its final condition $g_N$.
+
+%======================================================================
+\small
+\setlength{\bibsep}{2pt plus 1pt}
+\begin{thebibliography}{99}
+
+\bibitem[Germain et~al.(2022)]{germain2022}
+M.~Germain, M.~Lauri\`ere, H.~Pham, and X.~Warin.
+\newblock DeepSets and their derivative networks for solving symmetric PDEs.
+\newblock \emph{Journal of Scientific Computing}, 91:63, 2022.
+
+\bibitem[Han and Hu(2020)]{han2020}
+J.~Han and R.~Hu.
+\newblock Deep fictitious play for finding Markovian Nash equilibrium in multi-agent games.
+\newblock In \emph{Proceedings of Mathematical and Scientific Machine Learning}, PMLR
+  107:221--245, 2020.
+
+\bibitem[Huang et~al.(2006)]{huang2006}
+M.~Huang, R.~P. Malham\'e, and P.~E. Caines.
+\newblock Large population stochastic dynamic games: closed-loop McKean--Vlasov systems and
+  the Nash certainty equivalence principle.
+\newblock \emph{Communications in Information and Systems}, 6(3):221--252, 2006.
+
+\bibitem[Kingma and Ba(2015)]{kingma2015}
+D.~P. Kingma and J.~Ba.
+\newblock Adam: a method for stochastic optimization.
+\newblock In \emph{International Conference on Learning Representations}, 2015.
+
+\bibitem[Lacker and Zariphopoulou(2019)]{lacker2019}
+D.~Lacker and T.~Zariphopoulou.
+\newblock Mean field and $n$-agent games for optimal investment under relative performance
+  criteria.
+\newblock \emph{Mathematical Finance}, 29(4):1003--1038, 2019.
+
+\bibitem[Lasry and Lions(2007)]{lasry2007}
+J.-M. Lasry and P.-L. Lions.
+\newblock Mean field games.
+\newblock \emph{Japanese Journal of Mathematics}, 2(1):229--260, 2007.
+
+\bibitem[Liu and Nocedal(1989)]{liu1989}
+D.~C. Liu and J.~Nocedal.
+\newblock On the limited memory BFGS method for large scale optimization.
+\newblock \emph{Mathematical Programming}, 45:503--528, 1989.
+
+\bibitem[Merton(1969)]{merton1969}
+R.~C. Merton.
+\newblock Lifetime portfolio selection under uncertainty: the continuous-time case.
+\newblock \emph{Review of Economics and Statistics}, 51(3):247--257, 1969.
+
+\bibitem[Raissi et~al.(2019)]{raissi2019}
+M.~Raissi, P.~Perdikaris, and G.~E. Karniadakis.
+\newblock Physics-informed neural networks: a deep learning framework for solving forward and
+  inverse problems involving nonlinear partial differential equations.
+\newblock \emph{Journal of Computational Physics}, 378:686--707, 2019.
+
+\bibitem[Zaheer et~al.(2017)]{zaheer2017}
+M.~Zaheer, S.~Kottur, S.~Ravanbakhsh, B.~P\'oczos, R.~R. Salakhutdinov, and A.~J. Smola.
+\newblock Deep sets.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume~30, 2017.
+
+\end{thebibliography}
+
+\end{document}
