@@ -26,7 +26,9 @@ other three were written in English.
 ## How to open them
 
 - GitHub shows HTML as code: download the folder (or check out this branch) and open the files in a
-  browser. They need an internet connection for the fonts and the formulas (MathJax).
+  browser. `slides.html` carries its fonts and the formula library (MathJax) inside, so it works
+  on its own, even offline: download that one file and double-click it. The guides need an
+  internet connection for their fonts and formulas.
 - In `slides.html`: ← → or a clicker to move, F for full screen, `#7` at the end of the address to
   jump to slide 7. Some slides build up step by step; the buttons and sliders on them are live.
 - **`slides.html` in this repository is the master copy.** Edit it here, on a branch, so both parts
